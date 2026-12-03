@@ -1,976 +1,1172 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>香水实时库存查询系统 | 美国洛杉矶仓(90670)</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>美西仓香水库存速查</title>
+  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- SheetJS CDN for Excel/CSV parsing -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Microsoft YaHei', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; background-color: #f4f6f9; color: #1e293b; }
-    .kpi-card { transition: all 0.2s ease; }
-    .kpi-card:hover { transform: translateY(-2px); box-shadow: 0 8px 15px -3px rgba(0,0,0,0.08); }
-    .kpi-card.active { border-color: #4f46e5; background-color: #eef2ff; box-shadow: 0 0 0 2px #4f46e5; }
-    mark.hl { background-color: #fef08a; color: #854d0e; padding: 0 2px; border-radius: 2px; font-weight: 600; }
+    body {
+      background-color: #F8FAFC;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #F1F5F9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94A3B8;
+    }
   </style>
 </head>
-<body class="min-h-screen flex flex-col">
+<body class="text-slate-800 min-h-screen flex flex-col selection:bg-indigo-100 selection:text-indigo-900">
 
-  <!-- 拖拽上传遮罩 -->
-  <div id="dropOverlay" class="fixed inset-0 z-50 hidden bg-indigo-900/60 backdrop-blur-sm flex items-center justify-center p-6">
-    <div class="bg-white rounded-2xl p-10 max-w-lg w-full text-center shadow-2xl border-4 border-dashed border-indigo-500">
-      <div class="text-5xl mb-4">📥</div>
-      <h3 class="text-xl font-bold text-slate-800 mb-2">松开鼠标以实时更新库存</h3>
-      <p class="text-sm text-slate-500">支持 OMS/WMS 导出的 <b>.xlsx / .xls / .csv</b> 库存表格</p>
+  <!-- Full-screen Drag & Drop Overlay -->
+  <div id="dropOverlay" class="fixed inset-0 z-50 bg-indigo-900/60 backdrop-blur-sm hidden items-center justify-center p-4 transition-opacity">
+    <div class="bg-white rounded-3xl p-10 max-w-md w-full text-center shadow-2xl border-2 border-dashed border-indigo-400">
+      <div class="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+      </div>
+      <h3 class="text-xl font-bold text-slate-900 mb-1">松开鼠标导入新库存表</h3>
+      <p class="text-sm text-slate-500">支持 .xlsx / .xls / .csv 格式，自动保存至本地</p>
     </div>
   </div>
 
-  <!-- 顶部导航 -->
-  <header class="bg-slate-900 text-white shadow-lg sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow text-xl">✨</div>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-lg sm:text-xl font-bold">香水实时库存查询系统</h1>
-            <span id="warehouseBadge" class="px-2.5 py-0.5 text-xs font-medium bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 rounded-full">美国洛杉矶(90670)</span>
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <!-- Left: Brand & Data Source -->
+        <div class="flex items-start sm:items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
           </div>
-          <p class="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5">
-            <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span id="lastUpdateText">数据源：12.2库存.xlsx (共 269 款商品实时同步)</span>
-          </p>
+          <div>
+            <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-tight">美西仓香水库存速查</h1>
+            <p id="dataSourceMeta" class="text-xs sm:text-sm text-slate-500 mt-0.5 tabular-nums">
+              当前数据：12.2库存.xlsx · 美国洛杉矶(90670) · 277个SKU
+            </p>
+          </div>
+        </div>
+
+        <!-- Right: Upload & Reset Buttons -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="btnResetDefault" onclick="resetToDefaultData()" class="hidden px-3 py-2 text-xs sm:text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer">
+            重置为 12.2 默认数据
+          </button>
+          <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleFileSelect(event)">
+          <button onclick="document.getElementById('fileInput').click()" class="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-xl shadow-sm transition-all cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            <span>上传新库存表 (.xlsx/.csv)</span>
+          </button>
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" class="hidden" />
-        <button onclick="document.getElementById('fileInput').click()" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-medium rounded-lg shadow transition flex items-center gap-1">
-          <span>📤</span><span>上传最新库存表</span>
+      <!-- Mode Switcher Tabs -->
+      <div class="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3">
+        <button id="tabSingle" onclick="switchMode('single')" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer bg-slate-900 text-white shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <span>单品速查</span>
         </button>
-        <button onclick="openBatchModal()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs sm:text-sm font-medium rounded-lg transition flex items-center gap-1">
-          <span>🔢</span><span>批量查库存</span>
-        </button>
-        <button onclick="exportCurrentCSV()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm font-medium rounded-lg transition" title="导出当前筛选结果">
-          📥 导出结果
-        </button>
-        <button onclick="downloadUpdatedHTML()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium rounded-lg transition" title="生成包含当前最新库存数据的独立HTML文件">
-          💾 打包最新网页
-        </button>
-        <button onclick="resetToEmbeddedData()" class="px-2.5 py-2 bg-slate-800 hover:bg-rose-900/60 text-slate-300 border border-slate-700 text-xs rounded-lg transition" title="恢复为内置12.2初始库存">
-          🔄
+        <button id="tabBatch" onclick="switchMode('batch')" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+          <span>批量核单（粘贴客户清单）</span>
         </button>
       </div>
     </div>
   </header>
 
-  <!-- 主体 -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+  <!-- Main Content Area -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
 
-    <!-- 6个可点击筛选的实时统计看板 -->
-    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-      <div onclick="setQuickFilter('all')" id="card-all" class="kpi-card cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
-        <div class="flex justify-between text-xs font-medium text-slate-500 mb-1"><span>商品总数(SKU)</span><span>📦</span></div>
-        <div class="text-2xl font-bold text-slate-800" id="stat-total-skus">0</div>
-        <div class="text-xs text-slate-500 mt-1" id="stat-property-sub">正品 0 / 次品 0</div>
-      </div>
-      <div onclick="setQuickFilter('available')" id="card-available" class="kpi-card cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
-        <div class="flex justify-between text-xs font-medium text-emerald-700 mb-1"><span>可用库存总量</span><span>✅</span></div>
-        <div class="text-2xl font-bold text-emerald-600" id="stat-avail-sum">0</div>
-        <div class="text-xs text-slate-500 mt-1" id="stat-avail-skus">0 个SKU可售</div>
-      </div>
-      <div onclick="setQuickFilter('intransit')" id="card-intransit" class="kpi-card cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
-        <div class="flex justify-between text-xs font-medium text-indigo-700 mb-1"><span>在途库存总量</span><span>🚢</span></div>
-        <div class="text-2xl font-bold text-indigo-600" id="stat-transit-sum">0</div>
-        <div class="text-xs text-slate-500 mt-1" id="stat-transit-skus">0 个SKU在途</div>
-      </div>
-      <div onclick="setQuickFilter('locked')" id="card-locked" class="kpi-card cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
-        <div class="flex justify-between text-xs font-medium text-amber-700 mb-1"><span>锁定库存总量</span><span>🔒</span></div>
-        <div class="text-2xl font-bold text-amber-600" id="stat-locked-sum">0</div>
-        <div class="text-xs text-slate-500 mt-1" id="stat-total-stock-sub">在库总计 0</div>
-      </div>
-      <div onclick="setQuickFilter('low')" id="card-low" class="kpi-card cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
-        <div class="flex justify-between text-xs font-medium text-orange-700 mb-1"><span>低库存预警(1~50)</span><span>⚠️</span></div>
-        <div class="text-2xl font-bold text-orange-500" id="stat-low-skus">0</div>
-        <div class="text-xs text-slate-500 mt-1">点击查看紧缺款</div>
-      </div>
-      <div onclick="setQuickFilter('out')" id="card-out" class="kpi-card cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
-        <div class="flex justify-between text-xs font-medium text-rose-700 mb-1"><span>当前缺货(可用=0)</span><span>🚨</span></div>
-        <div class="text-2xl font-bold text-rose-600" id="stat-out-skus">0</div>
-        <div class="text-xs text-slate-500 mt-1" id="stat-out-sub">含在途补货 0 个</div>
-      </div>
-    </section>
-
-    <!-- 搜索与筛选面板 -->
-    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3.5">
-      <div class="flex flex-col lg:flex-row gap-3">
-        <div class="relative flex-1">
-          <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">🔍</span>
+    <!-- ==================== MODE 1: 单品速查 ==================== -->
+    <section id="viewSingle" class="space-y-4">
+      <!-- Extra-Large Search Box -->
+      <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80">
+        <div class="relative">
+          <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          </div>
           <input
             type="text"
             id="searchInput"
-            placeholder="输入 SKU (如 A1、B203)、香水名称 (如 冒险小姐、旷野、蔚蓝、540) 或条码... 支持空格分隔多词同时搜"
-            class="w-full pl-10 pr-20 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
-          />
-          <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 px-2.5 py-1 text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-md">清空</button>
+            placeholder="输入 SKU（如 A1、A300、B205）或中文品名关键词（支持空格多词，如 裸男 浓）..."
+            class="w-full pl-12 pr-12 py-4 text-base sm:text-lg bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all placeholder:text-slate-400"
+            oninput="handleSearchInput()"
+            autocomplete="off"
+          >
+          <button
+            id="btnClearSearch"
+            onclick="clearSearch()"
+            class="hidden absolute inset-y-0 right-0 pr-4 flex items-center text-slate-400 hover:text-slate-700 cursor-pointer"
+            title="清空搜索"
+          >
+            <span class="w-7 h-7 rounded-full bg-slate-200/80 hover:bg-slate-300 flex items-center justify-center text-sm font-bold">✕</span>
+          </button>
         </div>
 
-        <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 self-start">
-          <button onclick="setMatchMode('smart')" id="mode-smart" class="px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-white text-indigo-600 shadow-sm transition">⚡ 智能匹配 (精准置顶)</button>
-          <button onclick="setMatchMode('exact')" id="mode-exact" class="px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition">🎯 精准SKU</button>
+        <!-- Quick Status Filter Pills (Acting as Stat Cards) -->
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+          <button onclick="setFilter('all')" id="pill-all" class="filter-pill px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all cursor-pointer flex items-center gap-1.5">
+            <span>全部 SKU</span>
+            <span id="cnt-all" class="tabular-nums px-1.5 py-0.5 rounded-md text-xs bg-black/10">0</span>
+          </button>
+          <button onclick="setFilter('inStock')" id="pill-inStock" class="filter-pill px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all cursor-pointer flex items-center gap-1.5">
+            <span>🟢 有现货</span>
+            <span id="cnt-inStock" class="tabular-nums px-1.5 py-0.5 rounded-md text-xs">0</span>
+          </button>
+          <div class="inline-flex items-center rounded-xl border transition-all" id="pill-lowStock-wrap">
+            <button onclick="setFilter('lowStock')" id="pill-lowStock" class="filter-pill pl-3.5 pr-2 py-2 rounded-l-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-1.5">
+              <span>🟡 库存紧张</span>
+              <span id="cnt-lowStock" class="tabular-nums px-1.5 py-0.5 rounded-md text-xs">0</span>
+            </button>
+            <div class="flex items-center pr-2.5 pl-1 border-l border-amber-200/80 text-xs text-amber-800" title="设置低库存阈值">
+              <span class="mr-1 opacity-75">≤</span>
+              <input
+                type="number"
+                id="lowThresholdInput"
+                value="30"
+                min="1"
+                max="9999"
+                class="w-11 px-1 py-0.5 text-center font-bold bg-white/80 border border-amber-300 rounded-md text-amber-900 focus:outline-none focus:ring-1 focus:ring-amber-500 tabular-nums"
+                onchange="handleThresholdChange(this.value)"
+                onclick="event.stopPropagation()"
+              >
+            </div>
+          </div>
+          <button onclick="setFilter('outWithTransit')" id="pill-outWithTransit" class="filter-pill px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all cursor-pointer flex items-center gap-1.5">
+            <span>🟠 缺货·有在途</span>
+            <span id="cnt-outWithTransit" class="tabular-nums px-1.5 py-0.5 rounded-md text-xs">0</span>
+          </button>
+          <button onclick="setFilter('outNoTransit')" id="pill-outNoTransit" class="filter-pill px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all cursor-pointer flex items-center gap-1.5">
+            <span>🔴 彻底缺货</span>
+            <span id="cnt-outNoTransit" class="tabular-nums px-1.5 py-0.5 rounded-md text-xs">0</span>
+          </button>
+          <button onclick="setFilter('defective')" id="pill-defective" class="filter-pill px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all cursor-pointer flex items-center gap-1.5">
+            <span>⚠️ 次品</span>
+            <span id="cnt-defective" class="tabular-nums px-1.5 py-0.5 rounded-md text-xs">0</span>
+          </button>
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-slate-400">热门检索:</span>
-          <button onclick="quickSearch('A1')" class="px-2 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 rounded text-slate-600">A1 冒险小姐</button>
-          <button onclick="quickSearch('旷野')" class="px-2 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 rounded text-slate-600">旷野</button>
-          <button onclick="quickSearch('蔚蓝')" class="px-2 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 rounded text-slate-600">蔚蓝</button>
-          <button onclick="quickSearch('540')" class="px-2 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 rounded text-slate-600">540</button>
-          <button onclick="quickSearch('裸男')" class="px-2 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 rounded text-slate-600">裸男</button>
-          <button onclick="quickSearch('好女孩')" class="px-2 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 rounded text-slate-600">好女孩</button>
-          <button onclick="quickSearch('自由之水')" class="px-2 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 rounded text-slate-600">自由之水</button>
-          <button onclick="quickSearch('拿破仑')" class="px-2 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 rounded text-slate-600">拿破仑</button>
-          <button onclick="quickSearch('B2')" class="px-2 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 rounded text-slate-600">B系列套盒</button>
+      <!-- Results Table Card -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div class="px-5 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
+          <span id="resultCountLabel" class="text-xs sm:text-sm font-medium text-slate-600 tabular-nums">共显示 277 条记录</span>
+          <span class="text-xs text-slate-400 hidden sm:inline">提示：点击 SKU 可一键复制 · 支持拖拽新 Excel 到页面任意位置导入</span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <select id="statusFilter" onchange="applyFilters()" class="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-700">
-            <option value="all">📊 全部库存状态</option>
-            <option value="available">✅ 有可用库存 (&gt;0)</option>
-            <option value="ample">🟢 库存充足 (≥100)</option>
-            <option value="low">⚠️ 低库存预警 (1~50)</option>
-            <option value="out">🚨 当前缺货 (可用=0)</option>
-            <option value="out_transit">🟣 缺货但有在途补货</option>
-            <option value="out_completely">🔴 完全缺货 (无可用无在途)</option>
-            <option value="intransit">🚢 有在途库存 (&gt;0)</option>
-            <option value="locked">🔒 有锁定库存 (&gt;0)</option>
-          </select>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase tracking-wider select-none">
+                <th onclick="toggleSort('sku')" class="py-3.5 pl-5 pr-3 cursor-pointer hover:text-indigo-600 transition-colors whitespace-nowrap">
+                  <div class="inline-flex items-center gap-1">
+                    <span>SKU</span>
+                    <span id="sort-icon-sku" class="text-indigo-600">↑</span>
+                  </div>
+                </th>
+                <th class="py-3.5 px-3 whitespace-nowrap">产品名称</th>
+                <th class="py-3.5 px-3 whitespace-nowrap">状态</th>
+                <th onclick="toggleSort('available')" class="py-3.5 px-3 text-right cursor-pointer hover:text-indigo-600 transition-colors whitespace-nowrap">
+                  <div class="inline-flex items-center justify-end gap-1">
+                    <span>可用库存</span>
+                    <span id="sort-icon-available" class="text-slate-300">↕</span>
+                  </div>
+                </th>
+                <th onclick="toggleSort('inTransit')" class="py-3.5 px-3 text-right cursor-pointer hover:text-indigo-600 transition-colors whitespace-nowrap">
+                  <div class="inline-flex items-center justify-end gap-1">
+                    <span>在途库存</span>
+                    <span id="sort-icon-inTransit" class="text-slate-300">↕</span>
+                  </div>
+                </th>
+                <th class="py-3.5 px-3 text-right whitespace-nowrap hidden sm:table-cell">锁定库存</th>
+                <th class="py-3.5 pl-3 pr-5 text-right whitespace-nowrap hidden md:table-cell">总库存</th>
+              </tr>
+            </thead>
+            <tbody id="singleTableBody" class="divide-y divide-slate-100 text-sm">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
 
-          <select id="propertyFilter" onchange="applyFilters()" class="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-700">
-            <option value="all">🏷️ 全部属性</option>
-            <option value="正品">✨ 仅看正品</option>
-            <option value="次品">🔧 仅看次品</option>
-          </select>
+        <!-- Empty State -->
+        <div id="singleEmptyState" class="hidden py-16 px-4 text-center">
+          <div class="w-14 h-14 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto mb-3">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          </div>
+          <p class="text-slate-700 font-semibold">没有找到匹配的香水 SKU</p>
+          <p class="text-slate-400 text-xs mt-1">试试换个关键词，或者切换上方状态筛选条件</p>
+        </div>
+      </div>
+    </section>
 
-          <select id="sortSelect" onchange="applyFilters()" class="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-700">
-            <option value="sku_asc">🔢 SKU自然排序 (A1→A2→A10)</option>
-            <option value="avail_desc">⬇️ 可用库存 (从高到低)</option>
-            <option value="avail_asc">⬆️ 可用库存 (从低到高)</option>
-            <option value="transit_desc">🚢 在途库存 (从高到低)</option>
-            <option value="total_desc">📦 总库存 (从高到低)</option>
-            <option value="locked_desc">🔒 锁定库存 (从高到低)</option>
-          </select>
+    <!-- ==================== MODE 2: 批量核单 ==================== -->
+    <section id="viewBatch" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Left: Customer List Input -->
+        <div class="lg:col-span-4 bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80 flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base font-bold text-slate-900">粘贴客户清单</h2>
+            <div class="flex items-center gap-2">
+              <button onclick="fillBatchExample()" class="px-2.5 py-1 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer">
+                填入示例清单
+              </button>
+              <button onclick="clearBatchInput()" class="px-2.5 py-1 text-xs font-medium text-slate-500 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer">
+                清空
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="batchInput"
+            rows="12"
+            placeholder="直接粘贴 WhatsApp / 微信客户发来的清单，支持任意格式：&#10;A1 * 20&#10;A10 15瓶&#10;YYX-A105 x 50&#10;A11&#10;旷野 10&#10;B205 x5&#10;或一行逗号分隔：A1, A10, A11, A105"
+            class="w-full p-3.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all font-mono leading-relaxed resize-y placeholder:font-sans placeholder:text-slate-400"
+            oninput="runBatchCheck()"
+          ></textarea>
+          <p class="text-xs text-slate-400 mt-2.5 leading-relaxed">
+            智能识别：自动提取 SKU（兼容 YYX-/# 前缀与末尾点号）、中文品名，以及需求数量（*20 / x15 / 10瓶 / 5pcs 等）。
+          </p>
+        </div>
 
-          <div class="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
-            <button onclick="setViewMode('table')" id="view-table" class="px-2.5 py-1 text-xs font-medium rounded-md bg-white text-indigo-600 shadow-sm">表格</button>
-            <button onclick="setViewMode('card')" id="view-card" class="px-2.5 py-1 text-xs font-medium rounded-md text-slate-600">卡片</button>
+        <!-- Right: Batch Summary & Results -->
+        <div class="lg:col-span-8 space-y-4">
+          <!-- Summary Bar -->
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div id="batchSummaryBar" class="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-semibold tabular-nums">
+                <span class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">共查 0 款</span>
+                <span class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700">🟢 可发 0 款</span>
+                <span class="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700">🟡 现货不足 0 款</span>
+                <span class="px-3 py-1.5 rounded-xl bg-orange-50 text-orange-700">🟠 无现货(有在途) 0 款</span>
+                <span class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700">🔴 彻底缺货 0 款</span>
+                <span class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500">❓ 未找到 0 款</span>
+              </div>
+            </div>
+
+            <!-- Copy Action Buttons -->
+            <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
+              <button onclick="copyBatchResult('zh')" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
+                <span>复制中文核单结果</span>
+              </button>
+              <button onclick="copyBatchResult('en')" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 rounded-xl transition-colors cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"/></svg>
+                <span>复制英文缺货/可发回复</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Batch Detail Table -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    <th class="py-3.5 pl-4 pr-3 whitespace-nowrap">原始输入</th>
+                    <th class="py-3.5 px-3 whitespace-nowrap">匹配 SKU & 品名</th>
+                    <th class="py-3.5 px-3 text-right whitespace-nowrap">需求量</th>
+                    <th class="py-3.5 px-3 text-right whitespace-nowrap">可用库存</th>
+                    <th class="py-3.5 px-3 text-right whitespace-nowrap">在途库存</th>
+                    <th class="py-3.5 pl-3 pr-4 whitespace-nowrap">核对结论</th>
+                  </tr>
+                </thead>
+                <tbody id="batchTableBody" class="divide-y divide-slate-100 text-sm">
+                  <!-- Populated by JS -->
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Batch Empty State -->
+            <div id="batchEmptyState" class="py-16 px-4 text-center">
+              <div class="w-14 h-14 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+              </div>
+              <p class="text-slate-700 font-semibold">在左侧粘贴客户选品清单，即可一键核对</p>
+              <p class="text-slate-400 text-xs mt-1">或者点击「填入示例清单」立即体验</p>
+            </div>
           </div>
         </div>
       </div>
     </section>
-
-    <!-- 结果汇总栏 -->
-    <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs sm:text-sm text-slate-600">
-      <div class="flex items-center gap-2">
-        <span>匹配结果：<strong id="resultCount" class="text-indigo-600 font-bold text-base">0</strong> 款商品</span>
-        <button id="resetAllBtn" onclick="resetAllFilters()" class="hidden text-xs text-indigo-600 hover:underline font-medium">重置筛选</button>
-      </div>
-      <div class="flex items-center gap-4 text-xs text-slate-500">
-        <span>当前列表合计 — 可用: <strong id="filteredAvailSum" class="text-emerald-600">0</strong></span>
-        <span>锁定: <strong id="filteredLockedSum" class="text-amber-600">0</strong></span>
-        <span>在途: <strong id="filteredTransitSum" class="text-indigo-600">0</strong></span>
-      </div>
-    </div>
-
-    <!-- 表格视图 -->
-    <section id="tableViewContainer" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-      <div class="overflow-x-auto">
-        <table class="w-full text-left border-collapse">
-          <thead>
-            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
-              <th class="py-3 px-4">SKU / 条码</th>
-              <th class="py-3 px-4">香水名称 (Product Name)</th>
-              <th class="py-3 px-4 text-center">库存状态</th>
-              <th class="py-3 px-4 text-right">可用库存 (可售)</th>
-              <th class="py-3 px-4 text-right">锁定库存</th>
-              <th class="py-3 px-4 text-right">在库总计</th>
-              <th class="py-3 px-4 text-right">在途库存 (补货)</th>
-              <th class="py-3 px-4 text-right">总供应量 (可用+在途)</th>
-              <th class="py-3 px-4 text-center">规格/重量</th>
-              <th class="py-3 px-4 text-center">快捷操作</th>
-            </tr>
-          </thead>
-          <tbody id="stockTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- 卡片视图 -->
-    <section id="cardViewContainer" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></section>
-
-    <!-- 空状态 -->
-    <div id="emptyState" class="hidden bg-white rounded-2xl p-12 text-center border border-slate-200">
-      <div class="text-4xl mb-2">🔍</div>
-      <h3 class="text-base font-bold text-slate-700 mb-1">未找到匹配的香水库存</h3>
-      <p class="text-xs text-slate-400 mb-4">请检查搜索词或点击下方按钮重置筛选条件</p>
-      <button onclick="resetAllFilters()" class="px-4 py-2 bg-indigo-600 text-white text-xs font-medium rounded-lg hover:bg-indigo-500">查看全部商品</button>
-    </div>
   </main>
 
-  <!-- 批量查询弹窗 -->
-  <div id="batchModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-bold">🔢 批量 SKU / 香水名称库存核对</h3>
-          <p class="text-xs text-slate-400">支持粘贴多行 SKU 或香水名称（每行一个，或用空格/逗号分隔）</p>
-        </div>
-        <button onclick="closeBatchModal()" class="text-slate-400 hover:text-white text-2xl leading-none">&times;</button>
-      </div>
-      <div class="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-3 gap-4 flex-1">
-        <div class="flex flex-col">
-          <label class="text-xs font-semibold text-slate-600 mb-1">粘贴待查列表：</label>
-          <textarea id="batchInput" rows="10" placeholder="例如：&#10;A1&#10;A10&#10;旷野&#10;红540&#10;B205" class="w-full flex-1 p-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
-          <div class="flex gap-2 mt-3">
-            <button onclick="runBatchQuery()" class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold rounded-xl">立即核对</button>
-            <button onclick="document.getElementById('batchInput').value='';runBatchQuery();" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs rounded-xl">清空</button>
-          </div>
-        </div>
-        <div class="md:col-span-2 flex flex-col">
-          <div class="flex items-center justify-between mb-1">
-            <span class="text-xs font-semibold text-slate-600" id="batchResultSummary">核对结果明细：</span>
-            <button onclick="copyBatchResults()" class="text-xs text-indigo-600 hover:underline font-medium">📋 一键复制核对结果</button>
-          </div>
-          <div id="batchResultContainer" class="flex-1 border border-slate-200 rounded-xl bg-slate-50 p-3 overflow-y-auto max-h-80 text-xs space-y-2">
-            <div class="text-slate-400 text-center py-12">在左侧输入多个 SKU 或商品名称并点击「立即核对」</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Toast 提示 -->
-  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm shadow-xl">
-    <span id="toastMsg">操作成功</span>
-  </div>
-
   <script>
-    // ==================== 1. 内置 12.2库存.xlsx 完整 269 条商品数据 ====================
-    // 格式: [SKU, 产品名称, 总库存, 可用库存, 锁定库存, 在途库存, 附加属性(可选: 条码/次品/尺寸/重量)]
-    const RAW_COMPACT_DATA = [
-      ["A1","冒险小姐",973,801,172,1056],["A10","裸男",67,0,67,1008],["A100","绝对坚强加强版",600,444,156,384],["A101","维多利亚秘密浓",246,227,19,48],
-      ["A102","丝带甜心浓香",0,0,0,864],["A103","我本莫测浓情版",78,0,78,1056],["A104","生而不句香精版",115,0,115,1392],["A105","夜店狂欢男",372,303,69,96],
-      ["A106","馥郁CO",273,13,260,768],["A107","莎范娜德",425,422,3,240],["A108","浮影",2,0,2,288],["A109","自由之水精醇",74,30,44,480],
-      ["A11","红540",0,0,0,1200],["A110","红N5浓香",346,340,6,192],["A111","机器人女士浓",207,157,50,0],["A112","好女孩色彩狂热",48,48,0,0,{prop:"次品"}],
-      ["A113","紫色高跟鞋",381,347,34,480],["A114","激情炸弹午夜版淡香精",292,281,11,144],["A115","头号通缉犯",310,208,102,480],["A116","绅士淡香精",18,7,11,0],
-      ["A117","随性小姐",150,94,56,192],["A118","粉花之舞",250,241,9,144],["A119","高缇耶超级男士",48,0,48,768],["A12","先锋男士",302,93,209,1632],
-      ["A120","非凡男士",32,0,32,192],["A121","信仰春日花香",298,269,29,528,{w:0.47}],["A122","罗马女士白色",674,651,23,0],["A123","百万男617050",560,424,136,96],
-      ["A124","百万男士香精版",31,0,31,240],["A125","不羁先生香精版",504,370,134,720,{w:0.47}],["A126","粉色小姐",201,157,44,528,{w:0.45}],["A127","紫郁迷情男士",603,580,23,768,{w:0.45}],
-      ["A128","灰色拿破仑",186,178,8,144,{w:0.45}],["A129","维尔京岛之水",126,118,8,0,{w:0.45}],["A13","蔚蓝浓",86,0,86,2016],["A130","绯红",425,414,11,96,{w:0.45}],
-      ["A131","半人马座",278,270,8,0,{w:0.45}],["A132","林顿",519,455,64,288],["A133","浓香花与她",721,661,60,480],["A136","无畏女王精粹",484,388,96,0],
-      ["A139","百万灵药",0,0,0,48],["A14","旷野",0,0,0,1968],["A140","迪奥华氏温度",314,307,7,96],["A141","生而不拘纯香版",480,411,69,960],
-      ["A142","寄情男士精粹版",0,0,0,96],["A143","寄情男士香精版",13,0,13,0],["A144","古驰绮梦木兰花女士浓",449,432,17,144],["A145","古驰绮梦香兰花草女士浓",383,370,13,192],
-      ["A146","邂逅女士浓绿",49,19,30,96],["A148","甜心小姐馥郁香精版黑丝带",24,0,24,384],["A149","苦桃",259,257,2,240],["A15","粉钻",6,0,6,144],
-      ["A150","浅蓝女士",440,357,83,960],["A151","先锋男黑瓶香精",12,0,12,0],["A152","银运动",248,203,45,96],["A153","你让我坚强檀香版香水",404,402,2,0],
-      ["A154","天之娇子浓香",371,329,42,0],["A155","红色540 200ml",0,0,0,240,{w:0.73}],["A156","清甜小雏菊香水",176,126,50,96],["A157","香奈儿黄色N5",313,169,144,144],
-      ["A158","紫郁迷情女士",734,725,9,432],["A159","范思哲迪伦海神女士",479,460,19,240],["A160","恣意小姐香精版",202,162,40,960],["A161","罗马男士白色",397,381,16,144],
-      ["A162","自由之水鎏金版",324,248,76,480],["A163","好女孩腮红花语",353,329,24,0],["A164","粉113868",340,248,92,0],["A165","同名迪伦男士",410,368,42,192],
-      ["A166","禁忌香草",324,306,18,192],["A167","黄色梦想",290,261,29,144],["A168","午夜兰花女浓",316,312,4,48],["A17","我本莫测",625,489,136,960],
-      ["A170","卡亚利33号",499,494,5,336],["A171","水晶翡翠",172,92,80,192],["A172","裸男情人091428",343,318,25,816],["A173","裸男骄傲版",194,181,13,0],
-      ["A175","头号通缉犯香精版",12,0,12,48],["A176","我本莫测花镜",378,354,24,144],["A177","你让我坚强琥珀版",278,244,34,192],["A178","克雷德信仰高山雪松",143,137,6,0],
-      ["A179","爱尔兰绿花",179,166,13,48],["A18","失落樱桃",522,494,28,384],["A180","TF橙花油",74,61,13,0],["A181","皇家公主乌木2025版",367,366,1,0],
-      ["A183","电光樱桃",552,533,19,48],["A184","美丽人生馥郁",199,161,38,288],["A185","CK",3,2,1,96],["A186","520360飞马",85,54,31,96],
-      ["A187","我本莫测香精2025",48,0,48,576],["A189","迪奥小姐玫舞轻旋",65,34,31,96],["A19","绝对坚强",518,402,116,144],["A192","头号通缉犯馥郁版",360,325,35,240],
-      ["A193","沁甜草莓75ml",455,446,9,192],["A194","拿破仑之水女士",181,176,5,0],["A195","迪奥悦之欢璀璨",401,397,4,48],["A196","蓝魅惑",343,329,14,96],
-      ["A197","蒙田沙龙",325,317,8,96],["A198","沙漠百合",111,74,37,96],["A199","衬衣",485,479,6,48],["A2","朋克小姐",24,0,24,2304,{w:0.4}],
-      ["A20","寄情男士",12,0,12,0],["A200","自由之水莓果悸动",534,502,32,576],["A201","阳光琥珀",366,364,2,0],["A202","嘉柏丽尔天性浓",79,72,7,0],
-      ["A205","8552海神女士淡香",100,78,22,384],["A206","范思哲同名经典男士淡香",95,62,33,96],["A207","自信馥郁版",92,9,83,0],["A208","云柔谧语殿藏",17,0,17,0],
-      ["A209","巴宝莉女神馥郁",333,301,32,288],["A21","韵度香草",98,69,29,768],["A210","宝格丽紫水晶女士",12,8,4,528],["A212","绮梦馥栀香水",262,234,28,96],
-      ["A213","爵士俱乐部",95,93,2,96],["A214","尼罗河花园",400,388,12,96],["A215","8162古驰罪爱不羁女士浓香",188,110,78,0],["A216","175893罪爱男士香精版60ml",279,255,24,192],
-      ["A217","骏勇之心",496,486,10,192],["A218","巴黎之水",350,348,2,0],["A219","绝慕盛华香精",472,461,11,192],["A22","银色山泉",531,487,44,720],
-      ["A220","黑鸦片猩红樱桃",110,53,57,96],["A221","皇家梅菲尔",405,391,14,48],["A222","墨色先生",527,492,35,0],["A223","不夜城",591,557,34,144],
-      ["A224","唯我男士浓",86,1,85,192],["A225","云淡风轻浓情版",483,452,31,0],["A227","天使之享",17,17,0,0],["A228","好女孩至上",0,0,0,96],
-      ["A229","挥金先生",364,338,26,96],["A23","法布勒斯",0,0,0,384],["A230","黄菊",174,141,33,96],["A231","黑钻浓",31,4,27,0],
-      ["A232","寄情男士精醇版",29,0,29,336],["A233","真我纯白",405,401,4,384],["A236","好女孩茉莉馥郁",439,280,159,0],["A237","杜嘉班纳奉献",0,0,0,96],
-      ["A238","希爵重音",338,326,12,0],["A24","旷野典藏",4,0,4,1152],["A240","玩美小姐",80,16,64,576],["A241","漫舞花瓣限量版浓",207,179,28,48],
-      ["A242","竹韵女士浓",347,338,9,96],["A243","圣罗兰宣言女士",538,484,54,144],["A244","夜色巴黎",576,571,5,48],["A245","鲜花炸弹浓",320,274,46,240],
-      ["A246","炽热之焰香精版",323,296,27,0],["A247","温柔流动银色版",231,214,17,288],["A248","奥莉安娜",160,147,13,48],["A249","帕拉丁",452,438,14,96],
-      ["A25","马",82,53,29,0],["A250","拿破仑之水加强版",12,0,12,96],["A251","红月黑色版浓",27,0,27,192],["A252","纳克索斯岛",71,2,69,0],
-      ["A253","雏菊梦境",283,247,36,0],["A254","吉米耀我女士",0,0,0,1440],["A256","花花小姐",108,86,22,0],["A257","纽约女士淡香精",16,0,16,192,{s:"10x10x10",w:0.5}],
-      ["A258","耀我无尽女士",0,0,0,144,{w:0.5}],["A259","落日甜心",335,283,52,576,{w:0.5}],["A26","粉繁花",332,322,10,288,{w:0.38}],["A260","奢华天堂玫瑰",369,356,13,288],
-      ["A261","沁野香根草",693,651,42,0],["A262","古驰罪爱女士",134,110,24,384],["A263","天使异星淡香水",362,347,15,336],["A264","炽焰之舞浓情版",973,799,174,0],
-      ["A265","帕高幻影绯红",81,0,81,96],["A266","香草愉悦华伦",327,315,12,96],["A267","咸开心果",350,349,1,96],["A268","蔚蓝金色礼盒",0,0,0,480,{w:0.5}],
-      ["A269","权力女士",629,606,23,96],["A270","爱别害羞",133,100,33,0],["A271","邦9格林威治村",19,2,17,0],["A272","邦9麦逊大道",480,440,40,864,{w:0.45}],
-      ["A273","蓝色裸男浓香",213,136,77,48,{w:0.45}],["A274","995馥郁自由",0,0,0,672,{w:0.45}],["A275","桂影如绸",337,322,15,48,{w:0.45}],["A276","炸弹暗色皮革",211,209,2,96],
-      ["A277","新林顿",425,365,60,48],["A279","白日玫瑰",496,481,15,48,{s:"4x5x4"}],["A28","爱神",444,132,312,1344,{w:0.4}],["A280","胭脂茉莉",9,4,5,0],
-      ["A281","巴黎花耀",40,0,40,96],["A282","真我香精版",12,0,12,96],["A283","卡亚利31号",668,643,25,240],["A284","卡亚利42号",524,501,23,240],
-      ["A285","红月海洋浓",537,501,36,144],["A286","霍尔坦",138,105,33,144],["A288","K皇冠男士浓香",248,189,59,480,{s:"10x10x10"}],["A289","经典嘉伯丽尔",61,55,6,0,{s:"10x10x10"}],
-      ["A290","浅蓝男士浓香",1221,1179,42,0,{s:"10x10x10"}],["A291","肌肤之水",0,0,0,432,{s:"6x6x6",w:0.5}],["A292","玫红雕花玫瑰精纯",0,0,0,480,{s:"6x6x6",w:0.5}],["A294","机器人精萃",0,0,0,144,{s:"6x6x6",w:0.5}],
-      ["A295","坏男孩099728合金跟",0,0,0,1200,{s:"6x6x6",w:0.5}],["A296","实验室10号",0,0,0,240,{s:"6x6x6",w:0.5}],["A297","纯净草木156329",0,0,0,768,{s:"6x6x6",w:0.5}],["A298","裸男美人017244",0,0,0,720,{s:"6x6x6",w:0.5}],
-      ["A299","黄金女士浓156707",0,0,0,480,{s:"6x6x6",w:0.5}],["A3","机车骑士",12,0,12,2592,{w:0.4}],["A30","自由之水",326,228,98,864,{w:0.4}],["A300.","浅蓝女士青花瓶",0,0,0,480],
-      ["A301","坏男孩闪耀冰晶",0,0,0,480,{s:"5x5x5"}],["A302","百万红女士香精",0,0,0,480,{s:"6x6x6",w:0.48}],["A31","真我",739,644,95,624,{w:0.4}],["A32","挚爱红色",331,296,35,384,{w:0.4}],
-      ["A33","LV寒流",328,309,19,432,{w:0.4}],["A34","暗夜先生",649,380,269,1776,{w:0.4}],["A35","暮色先生",353,308,45,624,{w:0.4}],["A36","LV星空之城",285,266,19,384,{w:0.4}],
-      ["A37","HNA 红",125,1,124,672,{w:0.4}],["A38","HNH 黑",109,0,109,96,{w:0.4}],["A39","思扬",153,0,153,960,{w:0.4}],["A4","甜心",553,313,240,1584,{s:"0.4x0.4x0.4"}],
-      ["A40","唐娜小姐",259,244,15,576,{w:0.4}],["A41","纯净草木",36,0,36,192,{w:0.4}],["A42","粉马",536,424,112,192,{w:0.4}],["A43","蔚蓝香精",237,0,237,1104,{w:0.4}],
-      ["A44","千年帝国",374,308,66,144,{w:0.4}],["A45","生而不拘",231,0,231,1632,{w:0.4}],["A46","午后漫游",233,204,29,288,{w:0.4}],["A47","212男",0,0,0,192,{w:0.4}],
-      ["A48","纵情先生",375,266,109,720,{w:0.4}],["A49","戏梦千金",307,300,7,288,{w:0.4}],["A5","美丽人生",249,73,176,96],["A50","绿繁花",342,339,3,384,{w:0.4}],
-      ["A51","红月号",779,718,61,336,{w:0.4}],["A52","绮梦栀子花",412,368,44,0,{w:0.4}],["A53","因缇诺",167,146,21,192,{w:0.4}],["A54","邦9格萨顿广场",352,327,25,0,{w:0.4}],
-      ["A55","邦9纽约之夜",391,362,29,288,{w:0.4}],["A57","黑片",14,0,14,816,{w:0.4}],["A58","黑COCO",636,620,16,96,{w:0.4}],["A59","红爱神",286,227,59,528,{w:0.4}],
-      ["A6","Coco",166,0,166,2208],["A60","5号",587,573,14,240,{w:0.4}],["A61","寄情男士白色",432,181,251,336,{w:0.4}],["A62","蝴蝶香水",629,509,120,192,{w:0.4}],
-      ["A63","美人之花",0,0,0,2016,{w:0.4}],["A64","拿破仑礼盒",549,395,154,96],["A65","吉安乌木",455,443,12,144],["A66","我的方式",561,539,22,144],
-      ["A67","罪男香精",19,0,19,96],["A69","红毒",5,4,1,192],["A7","反转巴黎",1012,860,152,0],["A70","蓝裸男",468,0,468,1104],
-      ["A71","好女孩粉",16,0,16,144],["A72","无人区玫瑰",142,126,16,240],["A73","TF乌木",252,229,23,288],["A75","大地",441,430,11,96],
-      ["A76","BOBO",342,328,14,240],["A77","旷野香精",0,0,0,1488],["A78","花与她",647,374,273,528],["A79","白540",12,0,12,432],
-      ["A8","百万",0,0,0,288],["A81","英国梨",135,122,13,0],["A82","同名男士",461,446,15,192],["A83","黑色裸男",107,2,105,720,{w:0.43}],
-      ["A84","坏男孩精萃",0,0,0,48,{w:0.43}],["A85","密码",40,0,40,240,{w:0.43}],["A86","高缇圣女",231,200,31,0,{w:0.43}],["A9","拿破仑",72,0,72,1104],
-      ["A90","伟大沉香",241,226,15,96,{w:0.43}],["A91","LV海滩漫步",331,328,3,144],["A94","好女孩粉色精萃",296,161,135,384],["A95","白色爱恋女士",466,451,15,288],
-      ["A96","光影皮革浓香",0,0,0,576],["A97","先锋男士精萃",0,0,0,48],["A98","花与她青提软糖",201,182,19,384],["B203","香奈儿香水12件套",3,0,3,0,{w:0.7}],
-      ["B205","香奈儿5件套",104,71,33,0,{w:0.7}],["B206","实验室4件套",108,100,8,0,{w:0.7}],["B208","圣罗兰香水中样30ml四件套红盒",73,30,43,0,{w:0.7}],
-      ["B210","LV无限",68,0,68,480],["B211","LV追梦",334,247,87,336],["S680","混搭",142,142,0,0,{w:0.45}],
-      ["sc03.","香水",34,33,1,0,{bc:"125",w:0.45}],["sc238.","香水",19,19,0,0,{bc:"231",prop:"次品",w:0.45}],["sc279","香水",4,3,1,0,{w:0.45}]
+    // =========================================================================
+    // 1. BUILT-IN DEFAULT DATA (12.2库存.xlsx - Complete 277 SKUs)
+    // Format: [SKU, 产品名称, 库存属性, 总库存, 可用库存, 锁定库存, 在途库存]
+    // =========================================================================
+    const DEFAULT_RAW_DATA = [
+      ["A1","冒险小姐","正品",973,801,172,1056],["A10","裸男","正品",67,0,67,1008],["A100","绝对坚强加强版","正品",600,444,156,384],["A101","维多利亚秘密浓","正品",246,227,19,48],["A102","丝带甜心浓香","正品",0,0,0,864],["A103","我本莫测浓情版","正品",78,0,78,1056],["A104","生而不句香精版","正品",115,0,115,1392],["A105","夜店狂欢男","正品",372,303,69,96],["A106","馥郁CO","正品",273,13,260,768],["A107","莎范娜德","正品",425,422,3,240],["A108","浮影","正品",2,0,2,288],["A109","自由之水精醇","正品",74,30,44,480],["A11","红540","正品",0,0,0,1200],["A110","红N5浓香","正品",346,340,6,192],["A111","机器人女士浓","正品",207,157,50,0],["A112","好女孩色彩狂热","次品",48,48,0,0],["A113","紫色高跟鞋","正品",381,347,34,480],["A114","激情炸弹午夜版淡香精","正品",292,281,11,144],["A115","头号通缉犯","正品",310,208,102,480],["A116","绅士淡香精","正品",18,7,11,0],["A117","随性小姐","正品",150,94,56,192],["A118","粉花之舞","正品",250,241,9,144],["A119","高缇耶超级男士","正品",48,0,48,768],["A12","先锋男士","正品",302,93,209,1632],["A120","非凡男士","正品",32,0,32,192],["A121","信仰春日花香","正品",298,269,29,528],["A122","罗马女士白色","正品",674,651,23,0],["A123","百万男617050","正品",560,424,136,96],["A124","百万男士香精版","正品",31,0,31,240],["A125","不羁先生香精版","正品",504,370,134,720],["A126","粉色小姐","正品",201,157,44,528],["A127","紫郁迷情男士","正品",603,580,23,768],["A128","灰色拿破仑","正品",186,178,8,144],["A129","维尔京岛之水","正品",126,118,8,0],["A13","蔚蓝浓","正品",86,0,86,2016],["A130","绯红","正品",425,414,11,96],["A131","半人马座","正品",278,270,8,0],["A132","林顿","正品",519,455,64,288],["A133","浓香花与她","正品",721,661,60,480],["A136","无畏女王精粹","正品",484,388,96,0],["A139","百万灵药","正品",0,0,0,48],["A14","旷野","正品",0,0,0,1968],["A140","迪奥华氏温度","正品",314,307,7,96],["A141","生而不拘纯香版","正品",480,411,69,960],["A142","寄情男士精粹版","正品",0,0,0,96],["A143","寄情男士香精版","正品",13,0,13,0],["A144","古驰绮梦木兰花女士浓","正品",449,432,17,144],["A145","古驰绮梦香兰花草女士浓","正品",383,370,13,192],["A146","邂逅女士浓绿","正品",49,19,30,96],["A148","甜心小姐馥郁香精版黑丝带","正品",24,0,24,384],["A149","苦桃","正品",259,257,2,240],["A15","粉钻","正品",6,0,6,144],["A150","浅蓝女士","正品",440,357,83,960],["A151","先锋男黑瓶香精","正品",12,0,12,0],["A152","银运动","正品",248,203,45,96],["A153","你让我坚强檀香版香水","正品",404,402,2,0],["A154","天之娇子浓香","正品",371,329,42,0],["A155","红色540 200ml","正品",0,0,0,240],["A156","清甜小雏菊香水","正品",176,126,50,96],["A157","香奈儿黄色N5","正品",313,169,144,144],["A158","紫郁迷情女士","正品",734,725,9,432],["A159","范思哲迪伦海神女士","正品",479,460,19,240],["A160","恣意小姐香精版","正品",202,162,40,960],["A161","罗马男士白色","正品",397,381,16,144],["A162","自由之水鎏金版","正品",324,248,76,480],["A163","好女孩腮红花语","正品",353,329,24,0],["A164","粉113868","正品",340,248,92,0],["A165","同名迪伦男士","正品",410,368,42,192],["A166","禁忌香草","正品",324,306,18,192],["A167","黄色梦想","正品",290,261,29,144],["A168","午夜兰花女浓","正品",316,312,4,48],["A17","我本莫测","正品",625,489,136,960],["A170","卡亚利33号","正品",499,494,5,336],["A171","水晶翡翠","正品",172,92,80,192],["A172","裸男情人091428","正品",343,318,25,816],["A173","裸男骄傲版","正品",194,181,13,0],["A175","头号通缉犯香精版","正品",12,0,12,48],["A176","我本莫测花镜","正品",378,354,24,144],["A177","你让我坚强琥珀版","正品",278,244,34,192],["A178","克雷德信仰高山雪松","正品",143,137,6,0],["A179","爱尔兰绿花","正品",179,166,13,48],["A18","失落樱桃","正品",522,494,28,384],["A180","TF橙花油","正品",74,61,13,0],["A181","皇家公主乌木2025版","正品",367,366,1,0],["A183","电光樱桃","正品",552,533,19,48],["A184","美丽人生馥郁","正品",199,161,38,288],["A185","CK","正品",3,2,1,96],["A186","520360飞马","正品",85,54,31,96],["A187","我本莫测香精2025","正品",48,0,48,576],["A189","迪奥小姐玫舞轻旋","正品",65,34,31,96],["A19","绝对坚强","正品",518,402,116,144],["A192","头号通缉犯馥郁版","正品",360,325,35,240],["A193","沁甜草莓75ml","正品",455,446,9,192],["A194","拿破仑之水女士","正品",181,176,5,0],["A195","迪奥悦之欢璀璨","正品",401,397,4,48],["A196","蓝魅惑","正品",343,329,14,96],["A197","蒙田沙龙","正品",325,317,8,96],["A198","沙漠百合","正品",111,74,37,96],["A199","衬衣","正品",485,479,6,48],["A2","朋克小姐","正品",24,0,24,2304],["A20","寄情男士","正品",12,0,12,0],["A200","自由之水莓果悸动","正品",534,502,32,576],["A201","阳光琥珀","正品",366,364,2,0],["A202","嘉柏丽尔天性浓","正品",79,72,7,0],["A205","8552海神女士淡香","正品",100,78,22,384],["A206","范思哲同名经典男士淡香","正品",95,62,33,96],["A207","自信馥郁版","正品",92,9,83,0],["A208","云柔谧语殿藏","正品",17,0,17,0],["A209","巴宝莉女神馥郁","正品",333,301,32,288],["A21","韵度香草","正品",98,69,29,768],["A210","宝格丽紫水晶女士","正品",12,8,4,528],["A212","绮梦馥栀香水","正品",262,234,28,96],["A213","爵士俱乐部","正品",95,93,2,96],["A214","尼罗河花园","正品",400,388,12,96],["A215","8162古驰罪爱不羁女士浓香","正品",188,110,78,0],["A216","175893罪爱男士香精版60ml","正品",279,255,24,192],["A217","骏勇之心","正品",496,486,10,192],["A218","巴黎之水","正品",350,348,2,0],["A219","绝慕盛华香精","正品",472,461,11,192],["A22","银色山泉","正品",531,487,44,720],["A220","黑鸦片猩红樱桃","正品",110,53,57,96],["A221","皇家梅菲尔","正品",405,391,14,48],["A222","墨色先生","正品",527,492,35,0],["A223","不夜城","正品",591,557,34,144],["A224","唯我男士浓","正品",86,1,85,192],["A225","云淡风轻浓情版","正品",483,452,31,0],["A227","天使之享","正品",17,17,0,0],["A228","好女孩至上","正品",0,0,0,96],["A229","挥金先生","正品",364,338,26,96],["A23","法布勒斯","正品",0,0,0,384],["A230","黄菊","正品",174,141,33,96],["A231","黑钻浓","正品",31,4,27,0],["A232","寄情男士精醇版","正品",29,0,29,336],["A233","真我纯白","正品",405,401,4,384],["A236","好女孩茉莉馥郁","正品",439,280,159,0],["A237","杜嘉班纳奉献","正品",0,0,0,96],["A238","希爵重音","正品",338,326,12,0],["A24","旷野典藏","正品",4,0,4,1152],["A240","玩美小姐","正品",80,16,64,576],["A241","漫舞花瓣限量版浓","正品",207,179,28,48],["A242","竹韵女士浓","正品",347,338,9,96],["A243","圣罗兰宣言女士","正品",538,484,54,144],["A244","夜色巴黎","正品",576,571,5,48],["A245","鲜花炸弹浓","正品",320,274,46,240],["A246","炽热之焰香精版","正品",323,296,27,0],["A247","温柔流动银色版","正品",231,214,17,288],["A248","奥莉安娜","正品",160,147,13,48],["A249","帕拉丁","正品",452,438,14,96],["A25","马","正品",82,53,29,0],["A250","拿破仑之水加强版","正品",12,0,12,96],["A251","红月黑色版浓","正品",27,0,27,192],["A252","纳克索斯岛","正品",71,2,69,0],["A253","雏菊梦境","正品",283,247,36,0],["A254","吉米耀我女士","正品",0,0,0,1440],["A256","花花小姐","正品",108,86,22,0],["A257","纽约女士淡香精","正品",16,0,16,192],["A258","耀我无尽女士","正品",0,0,0,144],["A259","落日甜心","正品",335,283,52,576],["A26","粉繁花","正品",332,322,10,288],["A260","奢华天堂玫瑰","正品",369,356,13,288],["A261","沁野香根草","正品",693,651,42,0],["A262","古驰罪爱女士","正品",134,110,24,384],["A263","天使异星淡香水","正品",362,347,15,336],["A264","炽焰之舞浓情版","正品",973,799,174,0],["A265","帕高幻影绯红","正品",81,0,81,96],["A266","香草愉悦华伦","正品",327,315,12,96],["A267","咸开心果","正品",350,349,1,96],["A268","蔚蓝金色礼盒","正品",0,0,0,480],["A269","权力女士","正品",629,606,23,96],["A270","爱别害羞","正品",133,100,33,0],["A271","邦9格林威治村","正品",19,2,17,0],["A272","邦9麦逊大道","正品",480,440,40,864],["A273","蓝色裸男浓香","正品",213,136,77,48],["A274","995馥郁自由","正品",0,0,0,672],["A275","桂影如绸","正品",337,322,15,48],["A276","炸弹暗色皮革","正品",211,209,2,96],["A277","新林顿","正品",425,365,60,48],["A279","白日玫瑰","正品",496,481,15,48],["A28","爱神","正品",444,132,312,1344],["A280","胭脂茉莉","正品",9,4,5,0],["A281","巴黎花耀","正品",40,0,40,96],["A282","真我香精版","正品",12,0,12,96],["A283","卡亚利31号","正品",668,643,25,240],["A284","卡亚利42号","正品",524,501,23,240],["A285","红月海洋浓","正品",537,501,36,144],["A286","霍尔坦","正品",138,105,33,144],["A288","K皇冠男士浓香","正品",248,189,59,480],["A289","经典嘉伯丽尔","正品",61,55,6,0],["A290","浅蓝男士浓香","正品",1221,1179,42,0],["A291","肌肤之水","正品",0,0,0,432],["A292","玫红雕花玫瑰精纯","正品",0,0,0,480],["A294","机器人精萃","正品",0,0,0,144],["A295","坏男孩099728合金跟","正品",0,0,0,1200],["A296","实验室10号","正品",0,0,0,240],["A297","纯净草木156329","正品",0,0,0,768],["A298","裸男美人017244","正品",0,0,0,720],["A299","黄金女士浓156707","正品",0,0,0,480],["A3","机车骑士","正品",12,0,12,2592],["A30","自由之水","正品",326,228,98,864],["A300.","浅蓝女士青花瓶","正品",0,0,0,480],["A301","坏男孩闪耀冰晶","正品",0,0,0,480],["A302","百万红女士香精","正品",0,0,0,480],["A31","真我","正品",739,644,95,624],["A32","挚爱红色","正品",331,296,35,384],["A33","LV寒流","正品",328,309,19,432],["A34","暗夜先生","正品",649,380,269,1776],["A35","暮色先生","正品",353,308,45,624],["A36","LV星空之城","正品",285,266,19,384],["A37","HNA 红","正品",125,1,124,672],["A38","HNH 黑","正品",109,0,109,96],["A39","思扬","正品",153,0,153,960],["A4","甜心","正品",553,313,240,1584],["A40","唐娜小姐","正品",259,244,15,576],["A41","纯净草木","正品",36,0,36,192],["A42","粉马","正品",536,424,112,192],["A43","蔚蓝香精","正品",237,0,237,1104],["A44","千年帝国","正品",374,308,66,144],["A45","生而不拘","正品",231,0,231,1632],["A46","午后漫游","正品",233,204,29,288],["A47","212男","正品",0,0,0,192],["A48","纵情先生","正品",375,266,109,720],["A49","戏梦千金","正品",307,300,7,288],["A5","美丽人生","正品",249,73,176,96],["A50","绿繁花","正品",342,339,3,384],["A51","红月号","正品",779,718,61,336],["A52","绮梦栀子花","正品",412,368,44,0],["A53","因缇诺","正品",167,146,21,192],["A54","邦9格萨顿广场","正品",352,327,25,0],["A55","邦9纽约之夜","正品",391,362,29,288],["A57","黑片","正品",14,0,14,816],["A58","黑COCO","正品",636,620,16,96],["A59","红爱神","正品",286,227,59,528],["A6","Coco","正品",166,0,166,2208],["A60","5号","正品",587,573,14,240],["A61","寄情男士白色","正品",432,181,251,336],["A62","蝴蝶香水","正品",629,509,120,192],["A63","美人之花","正品",0,0,0,2016],["A64","拿破仑礼盒","正品",549,395,154,96],["A65","吉安乌木","正品",455,443,12,144],["A66","我的方式","正品",561,539,22,144],["A67","罪男香精","正品",19,0,19,96],["A69","红毒","正品",5,4,1,192],["A7","反转巴黎","正品",1012,860,152,0],["A70","蓝裸男","正品",468,0,468,1104],["A71","好女孩粉","正品",16,0,16,144],["A72","无人区玫瑰","正品",142,126,16,240],["A73","TF乌木","正品",252,229,23,288],["A75","大地","正品",441,430,11,96],["A76","BOBO","正品",342,328,14,240],["A77","旷野香精","正品",0,0,0,1488],["A78","花与她","正品",647,374,273,528],["A79","白540","正品",12,0,12,432],["A8","百万","正品",0,0,0,288],["A81","英国梨","正品",135,122,13,0],["A82","同名男士","正品",461,446,15,192],["A83","黑色裸男","正品",107,2,105,720],["A84","坏男孩精萃","正品",0,0,0,48],["A85","密码","正品",40,0,40,240],["A86","高缇圣女","正品",231,200,31,0],["A9","拿破仑","正品",72,0,72,1104],["A90","伟大沉香","正品",241,226,15,96],["A91","LV海滩漫步","正品",331,328,3,144],["A94","好女孩粉色精萃","正品",296,161,135,384],["A95","白色爱恋女士","正品",466,451,15,288],["A96","光影皮革浓香","正品",0,0,0,576],["A97","先锋男士精萃","正品",0,0,0,48],["A98","花与她青提软糖","正品",201,182,19,384],["B203","香奈儿香水12件套","正品",3,0,3,0],["B205","香奈儿5件套","正品",104,71,33,0],["B206","实验室4件套","正品",108,100,8,0],["B208","圣罗兰香水中样30ml四件套红盒","正品",73,30,43,0],["B210","LV无限","正品",68,0,68,480],["B211","LV追梦","正品",334,247,87,336],["S680","混搭","正品",142,142,0,0],["sc03.","香水","正品",34,33,1,0],["sc238.","香水","次品",19,19,0,0],["sc279","香水","正品",4,3,1,0]
     ];
 
-    function unpackInitialData(compactList) {
-      return compactList.map(r => {
-        const opt = r[6] || {};
-        return {
-          sku: String(r[0]),
-          barcode: opt.bc || String(r[0]),
-          name: String(r[1]),
-          warehouse: opt.wh || "美国洛杉矶(90670)",
-          property: opt.prop || "正品",
-          total: Number(r[2]) || 0,
-          available: Number(r[3]) || 0,
-          locked: Number(r[4]) || 0,
-          intransit: Number(r[5]) || 0,
-          size: opt.s || "4x4x4",
-          weight: opt.w || 0.42
-        };
-      });
+    const STORAGE_KEY_DATA = 'perfume_stock_custom_data_v1';
+    const STORAGE_KEY_META = 'perfume_stock_custom_meta_v1';
+    const STORAGE_KEY_THRESHOLD = 'perfume_stock_low_threshold_v1';
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    let inventory = [];
+    let dataMeta = {
+      filename: '12.2库存.xlsx',
+      warehouse: '美国洛杉矶(90670)',
+      updatedAt: '',
+      isCustom: false
+    };
+    let currentMode = 'single'; // 'single' | 'batch'
+    let currentFilter = 'all'; // 'all' | 'inStock' | 'lowStock' | 'outWithTransit' | 'outNoTransit' | 'defective'
+    let lowThreshold = 30;
+    let sortState = { field: 'sku', dir: 'asc' }; // field: 'sku' | 'available' | 'inTransit'
+    let lastBatchResults = [];
+
+    // =========================================================================
+    // 3. INITIALIZATION & DATA LOADING
+    // =========================================================================
+    function normalizeSku(sku) {
+      return String(sku || '').trim().toUpperCase().replace(/\.+$/, '');
     }
 
-    // ==================== 2. 全局状态 ====================
-    const STORAGE_KEY = "perfume_stock_data_v1";
-    const STORAGE_TIME_KEY = "perfume_stock_time_v1";
-    let allStockData = [];
-    let filteredData = [];
-    let matchMode = "smart"; // 'smart' | 'exact'
-    let viewMode = "table";  // 'table' | 'card'
-
-    // 自然排序比较器 (让 A1, A2, A10 按数字顺序排列)
-    const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-
-    function cleanSku(str) {
-      return String(str || "").trim().replace(/\.$/, "").toUpperCase();
+    function parseRawArrayToObjects(rawArr, defaultWarehouse = '美国洛杉矶(90670)') {
+      return rawArr.map(row => ({
+        sku: String(row[0] ?? '').trim(),
+        normSku: normalizeSku(row[0]),
+        name: String(row[1] ?? '').trim(),
+        property: String(row[2] ?? '正品').trim() || '正品',
+        total: Number(row[3]) || 0,
+        available: Number(row[4]) || 0,
+        locked: Number(row[5]) || 0,
+        inTransit: Number(row[6]) || 0,
+        warehouse: row[7] ? String(row[7]).trim() : defaultWarehouse
+      })).filter(item => item.sku !== '');
     }
 
-    // ==================== 3. 初始化加载 ====================
-    window.addEventListener("DOMContentLoaded", () => {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      const savedTime = localStorage.getItem(STORAGE_TIME_KEY);
-      if (saved) {
-        try {
-          allStockData = JSON.parse(saved);
-          document.getElementById("lastUpdateText").textContent = `数据源：本地已更新库存 (${savedTime || '最新'} · 共 ${allStockData.length} 款)`;
-        } catch (e) {
-          allStockData = unpackInitialData(RAW_COMPACT_DATA);
+    function loadInitialState() {
+      try {
+        const savedThreshold = localStorage.getItem(STORAGE_KEY_THRESHOLD);
+        if (savedThreshold && !isNaN(Number(savedThreshold)) && Number(savedThreshold) > 0) {
+          lowThreshold = Number(savedThreshold);
+          document.getElementById('lowThresholdInput').value = lowThreshold;
         }
+
+        const savedData = localStorage.getItem(STORAGE_KEY_DATA);
+        const savedMeta = localStorage.getItem(STORAGE_KEY_META);
+        if (savedData && savedMeta) {
+          const parsedData = JSON.parse(savedData);
+          const parsedMeta = JSON.parse(savedMeta);
+          if (Array.isArray(parsedData) && parsedData.length > 0) {
+            inventory = parsedData.map(item => ({
+              ...item,
+              normSku: normalizeSku(item.sku)
+            }));
+            dataMeta = { ...parsedMeta, isCustom: true };
+            updateHeaderMeta();
+            renderSingleView();
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn('Failed to load from localStorage:', e);
+      }
+
+      // Fallback to built-in 12.2 default data
+      inventory = parseRawArrayToObjects(DEFAULT_RAW_DATA);
+      dataMeta = {
+        filename: '12.2库存.xlsx',
+        warehouse: '美国洛杉矶(90670)',
+        updatedAt: '',
+        isCustom: false
+      };
+      updateHeaderMeta();
+      renderSingleView();
+    }
+
+    function resetToDefaultData() {
+      try {
+        localStorage.removeItem(STORAGE_KEY_DATA);
+        localStorage.removeItem(STORAGE_KEY_META);
+      } catch (e) {}
+      inventory = parseRawArrayToObjects(DEFAULT_RAW_DATA);
+      dataMeta = {
+        filename: '12.2库存.xlsx',
+        warehouse: '美国洛杉矶(90670)',
+        updatedAt: '',
+        isCustom: false
+      };
+      updateHeaderMeta();
+      renderSingleView();
+      if (currentMode === 'batch') runBatchCheck();
+      showToast('已重置为 12.2 默认库存数据 (277个SKU)', 'info');
+    }
+
+    function updateHeaderMeta() {
+      const metaEl = document.getElementById('dataSourceMeta');
+      const resetBtn = document.getElementById('btnResetDefault');
+      const timePart = dataMeta.updatedAt ? ` · 更新于 ${dataMeta.updatedAt}` : '';
+      metaEl.textContent = `当前数据：${dataMeta.filename} · ${dataMeta.warehouse} · ${inventory.length}个SKU${timePart}`;
+      if (dataMeta.isCustom) {
+        resetBtn.classList.remove('hidden');
       } else {
-        allStockData = unpackInitialData(RAW_COMPACT_DATA);
+        resetBtn.classList.add('hidden');
       }
-
-      updateDashboardStats();
-      applyFilters();
-      setupEventListeners();
-    });
-
-    function setupEventListeners() {
-      const searchInput = document.getElementById("searchInput");
-      searchInput.addEventListener("input", () => {
-        document.getElementById("clearSearchBtn").classList.toggle("hidden", !searchInput.value.trim());
-        applyFilters();
-      });
-
-      // 快捷键 / 聚焦搜索，Esc 清空
-      window.addEventListener("keydown", (e) => {
-        if (e.key === "/" && document.activeElement !== searchInput && document.activeElement.tagName !== "TEXTAREA") {
-          e.preventDefault();
-          searchInput.focus();
-        } else if (e.key === "Escape") {
-          closeBatchModal();
-          if (document.activeElement === searchInput) clearSearch();
-        }
-      });
-
-      // 文件上传监听
-      document.getElementById("fileInput").addEventListener("change", (e) => {
-        if (e.target.files && e.target.files[0]) handleFileUpload(e.target.files[0]);
-      });
-
-      // 全屏拖拽上传监听
-      const overlay = document.getElementById("dropOverlay");
-      window.addEventListener("dragover", (e) => { e.preventDefault(); overlay.classList.remove("hidden"); });
-      overlay.addEventListener("dragleave", (e) => { e.preventDefault(); overlay.classList.add("hidden"); });
-      window.addEventListener("drop", (e) => {
-        e.preventDefault();
-        overlay.classList.add("hidden");
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) handleFileUpload(e.dataTransfer.files[0]);
-      });
     }
 
-    // ==================== 4. 顶部统计看板计算 ====================
-    function updateDashboardStats() {
-      let totalSkus = allStockData.length;
-      let zhengpin = 0, cipin = 0;
-      let availSum = 0, availSkus = 0;
-      let transitSum = 0, transitSkus = 0;
-      let lockedSum = 0, totalStockSum = 0;
-      let lowSkus = 0, outSkus = 0, outWithTransit = 0;
-
-      allStockData.forEach(item => {
-        if (item.property === "次品") cipin++; else zhengpin++;
-        availSum += item.available;
-        transitSum += item.intransit;
-        lockedSum += item.locked;
-        totalStockSum += item.total;
-
-        if (item.available > 0) availSkus++;
-        if (item.intransit > 0) transitSkus++;
-        if (item.available >= 1 && item.available <= 50) lowSkus++;
-        if (item.available === 0) {
-          outSkus++;
-          if (item.intransit > 0) outWithTransit++;
-        }
-      });
-
-      document.getElementById("stat-total-skus").textContent = totalSkus.toLocaleString();
-      document.getElementById("stat-property-sub").textContent = `正品 ${zhengpin} / 次品 ${cipin}`;
-      document.getElementById("stat-avail-sum").textContent = availSum.toLocaleString();
-      document.getElementById("stat-avail-skus").textContent = `${availSkus} 个SKU可售`;
-      document.getElementById("stat-transit-sum").textContent = transitSum.toLocaleString();
-      document.getElementById("stat-transit-skus").textContent = `${transitSkus} 个SKU在途`;
-      document.getElementById("stat-locked-sum").textContent = lockedSum.toLocaleString();
-      document.getElementById("stat-total-stock-sub").textContent = `在库总计 ${totalStockSum.toLocaleString()}`;
-      document.getElementById("stat-low-skus").textContent = lowSkus.toLocaleString();
-      document.getElementById("stat-out-skus").textContent = outSkus.toLocaleString();
-      document.getElementById("stat-out-sub").textContent = `含在途补货 ${outWithTransit} 个`;
-    }
-
-    // ==================== 5. 核心查询、过滤与排序逻辑 ====================
-    function applyFilters() {
-      const rawQuery = document.getElementById("searchInput").value.trim();
-      const keywords = rawQuery ? rawQuery.toUpperCase().split(/[\s,，、]+/).filter(Boolean) : [];
-      const statusVal = document.getElementById("statusFilter").value;
-      const propVal = document.getElementById("propertyFilter").value;
-      const sortVal = document.getElementById("sortSelect").value;
-
-      // 高亮激活的看板卡片
-      ["all","available","intransit","locked","low","out"].forEach(k => {
-        const el = document.getElementById(`card-${k}`);
-        if (el) el.classList.toggle("active", statusVal === k);
-      });
-
-      // 过滤
-      filteredData = allStockData.filter(item => {
-        // 属性筛选
-        if (propVal !== "all" && item.property !== propVal) return false;
-
-        // 状态筛选
-        if (statusVal === "available" && item.available <= 0) return false;
-        if (statusVal === "ample" && item.available < 100) return false;
-        if (statusVal === "low" && (item.available < 1 || item.available > 50)) return false;
-        if (statusVal === "out" && item.available !== 0) return false;
-        if (statusVal === "out_transit" && !(item.available === 0 && item.intransit > 0)) return false;
-        if (statusVal === "out_completely" && !(item.available === 0 && item.intransit === 0)) return false;
-        if (statusVal === "intransit" && item.intransit <= 0) return false;
-        if (statusVal === "locked" && item.locked <= 0) return false;
-
-        // 关键词匹配
-        if (keywords.length === 0) return true;
-
-        const itemSkuUpper = item.sku.toUpperCase();
-        const itemSkuClean = cleanSku(item.sku);
-        const itemBcClean = cleanSku(item.barcode);
-        const itemNameUpper = item.name.toUpperCase();
-
-        if (matchMode === "exact") {
-          // 精准模式：任一关键词完全匹配 SKU 或 条码
-          return keywords.some(kw => {
-            const kwClean = kw.replace(/\.$/, "");
-            return itemSkuUpper === kw || itemSkuClean === kwClean || itemBcClean === kwClean;
-          });
-        } else {
-          // 智能模式：多词任一包含于 SKU、条码 或 产品名称
-          return keywords.some(kw => {
-            const kwClean = kw.replace(/\.$/, "");
-            return itemSkuUpper.includes(kw) || itemSkuClean.includes(kwClean) || itemBcClean.includes(kwClean) || itemNameUpper.includes(kw);
-          });
-        }
-      });
-
-      // 排序 (当有搜索词且在智能模式下，精准匹配SKU强制置顶！)
-      filteredData.sort((a, b) => {
-        if (keywords.length > 0 && matchMode === "smart") {
-          const scoreA = getMatchScore(a, keywords);
-          const scoreB = getMatchScore(b, keywords);
-          if (scoreA !== scoreB) return scoreB - scoreA;
-        }
-
-        if (sortVal === "avail_desc") return b.available - a.available || naturalCollator.compare(a.sku, b.sku);
-        if (sortVal === "avail_asc") return a.available - b.available || naturalCollator.compare(a.sku, b.sku);
-        if (sortVal === "transit_desc") return b.intransit - a.intransit || naturalCollator.compare(a.sku, b.sku);
-        if (sortVal === "total_desc") return b.total - a.total || naturalCollator.compare(a.sku, b.sku);
-        if (sortVal === "locked_desc") return b.locked - a.locked || naturalCollator.compare(a.sku, b.sku);
-        return naturalCollator.compare(a.sku, b.sku);
-      });
-
-      // 更新重置按钮与统计
-      const isFiltered = rawQuery !== "" || statusVal !== "all" || propVal !== "all";
-      document.getElementById("resetAllBtn").classList.toggle("hidden", !isFiltered);
-      document.getElementById("resultCount").textContent = filteredData.length;
-
-      let fAvail = 0, fLocked = 0, fTransit = 0;
-      filteredData.forEach(d => { fAvail += d.available; fLocked += d.locked; fTransit += d.intransit; });
-      document.getElementById("filteredAvailSum").textContent = fAvail.toLocaleString();
-      document.getElementById("filteredLockedSum").textContent = fLocked.toLocaleString();
-      document.getElementById("filteredTransitSum").textContent = fTransit.toLocaleString();
-
-      renderResults(keywords);
-    }
-
-    // 计算搜索相关度权重，确保搜 "A1" 时 A1 排第一，不会排在 A10 后面
-    function getMatchScore(item, keywords) {
-      let maxScore = 0;
-      const skuClean = cleanSku(item.sku);
-      const bcClean = cleanSku(item.barcode);
-      const nameUpper = item.name.toUpperCase();
-
-      for (const kw of keywords) {
-        const kwClean = kw.replace(/\.$/, "");
-        if (skuClean === kwClean || bcClean === kwClean) maxScore = Math.max(maxScore, 100);
-        else if (nameUpper === kw) maxScore = Math.max(maxScore, 90);
-        else if (skuClean.startsWith(kwClean)) maxScore = Math.max(maxScore, 70);
-        else if (nameUpper.includes(kw)) maxScore = Math.max(maxScore, 50);
+    // =========================================================================
+    // 4. NATURAL SKU SORTING & STATUS HELPERS
+    // =========================================================================
+    function naturalSkuCompare(aSku, bSku) {
+      const aNorm = normalizeSku(aSku);
+      const bNorm = normalizeSku(bSku);
+      const regex = /^([A-Z]+)(\d+)(.*)$/i;
+      const ma = aNorm.match(regex);
+      const mb = bNorm.match(regex);
+      if (ma && mb) {
+        const prefixCmp = ma[1].localeCompare(mb[1]);
+        if (prefixCmp !== 0) return prefixCmp;
+        const numDiff = parseInt(ma[2], 10) - parseInt(mb[2], 10);
+        if (numDiff !== 0) return numDiff;
+        return ma[3].localeCompare(mb[3]);
       }
-      return maxScore;
+      return aNorm.localeCompare(bNorm, undefined, { numeric: true, sensitivity: 'base' });
     }
 
-    // ==================== 6. 渲染表格与卡片 ====================
-    function getStatusBadge(item) {
-      if (item.available >= 100) {
-        return { text: "库存充足", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
-      } else if (item.available > 50) {
-        return { text: "库存正常", cls: "bg-teal-50 text-teal-700 border-teal-200" };
-      } else if (item.available >= 1) {
-        return { text: "库存偏紧", cls: "bg-amber-50 text-amber-700 border-amber-200" };
-      } else if (item.intransit > 0) {
-        return { text: "缺货·有在途", cls: "bg-purple-50 text-purple-700 border-purple-200" };
+    function getItemStatus(item) {
+      if (item.available > lowThreshold) {
+        return { code: 'sufficient', label: '🟢 现货充足', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200', numClass: 'text-emerald-600' };
+      }
+      if (item.available > 0 && item.available <= lowThreshold) {
+        return { code: 'low', label: '🟡 库存紧张', badgeClass: 'bg-amber-50 text-amber-700 border-amber-200', numClass: 'text-amber-600' };
+      }
+      if (item.available <= 0 && item.inTransit > 0) {
+        return { code: 'transit', label: '🟠 待补货(有在途)', badgeClass: 'bg-orange-50 text-orange-700 border-orange-200', numClass: 'text-orange-600' };
+      }
+      return { code: 'out', label: '🔴 彻底缺货', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200', numClass: 'text-rose-600' };
+    }
+
+    // =========================================================================
+    // 5. MODE SWITCHING
+    // =========================================================================
+    function switchMode(mode) {
+      currentMode = mode;
+      const tabSingle = document.getElementById('tabSingle');
+      const tabBatch = document.getElementById('tabBatch');
+      const viewSingle = document.getElementById('viewSingle');
+      const viewBatch = document.getElementById('viewBatch');
+
+      if (mode === 'single') {
+        tabSingle.className = 'flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer bg-slate-900 text-white shadow-sm';
+        tabBatch.className = 'flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200';
+        viewSingle.classList.remove('hidden');
+        viewBatch.classList.add('hidden');
       } else {
-        return { text: "完全缺货", cls: "bg-rose-50 text-rose-700 border-rose-200" };
+        tabBatch.className = 'flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer bg-slate-900 text-white shadow-sm';
+        tabSingle.className = 'flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200';
+        viewBatch.classList.remove('hidden');
+        viewSingle.classList.add('hidden');
+        runBatchCheck();
       }
     }
 
-    function highlightText(text, keywords) {
-      let safe = String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      if (!keywords || keywords.length === 0) return safe;
-      keywords.forEach(kw => {
-        if (!kw) return;
-        const escapedKw = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        safe = safe.replace(new RegExp(`(${escapedKw})`, 'gi'), '<mark class="hl">$1</mark>');
-      });
-      return safe;
-    }
-
-    function renderResults(keywords) {
-      const tbody = document.getElementById("stockTableBody");
-      const cardContainer = document.getElementById("cardViewContainer");
-      const emptyState = document.getElementById("emptyState");
-      const tableWrap = document.getElementById("tableViewContainer");
-
-      if (filteredData.length === 0) {
-        emptyState.classList.remove("hidden");
-        tableWrap.classList.add("hidden");
-        cardContainer.classList.add("hidden");
-        return;
-      }
-
-      emptyState.classList.add("hidden");
-      if (viewMode === "table") {
-        tableWrap.classList.remove("hidden");
-        cardContainer.classList.add("hidden");
+    // =========================================================================
+    // 6. MODE 1: SINGLE ITEM QUICK QUERY
+    // =========================================================================
+    function handleSearchInput() {
+      const val = document.getElementById('searchInput').value;
+      const clearBtn = document.getElementById('btnClearSearch');
+      if (val.length > 0) {
+        clearBtn.classList.remove('hidden');
       } else {
-        tableWrap.classList.add("hidden");
-        cardContainer.classList.remove("hidden");
+        clearBtn.classList.add('hidden');
       }
-
-      // 渲染表格行
-      tbody.innerHTML = filteredData.map((item, idx) => {
-        const badge = getStatusBadge(item);
-        const supplyTotal = item.available + item.intransit;
-        const propBadge = item.property === "次品"
-          ? `<span class="ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold bg-rose-100 text-rose-700 rounded">次品</span>`
-          : "";
-        const bcSub = item.barcode !== item.sku
-          ? `<div class="text-[11px] text-slate-400">条码: ${highlightText(item.barcode, keywords)}</div>`
-          : "";
-
-        return `
-          <tr class="hover:bg-indigo-50/40 transition">
-            <td class="py-3 px-4 font-mono font-bold text-slate-800 whitespace-nowrap">
-              <div class="flex items-center">
-                <span>${highlightText(item.sku, keywords)}</span>
-                ${propBadge}
-              </div>
-              ${bcSub}
-            </td>
-            <td class="py-3 px-4 font-medium text-slate-800">${highlightText(item.name, keywords)}</td>
-            <td class="py-3 px-4 text-center whitespace-nowrap">
-              <span class="px-2.5 py-1 text-xs font-medium rounded-full border ${badge.cls}">${badge.text}</span>
-            </td>
-            <td class="py-3 px-4 text-right whitespace-nowrap">
-              <span class="text-base font-bold ${item.available > 50 ? 'text-emerald-600' : item.available > 0 ? 'text-amber-600' : 'text-rose-500'}">
-                ${item.available.toLocaleString()}
-              </span>
-            </td>
-            <td class="py-3 px-4 text-right font-mono text-slate-600 whitespace-nowrap">${item.locked > 0 ? item.locked.toLocaleString() : '<span class="text-slate-300">0</span>'}</td>
-            <td class="py-3 px-4 text-right font-mono text-slate-700 font-medium whitespace-nowrap">${item.total.toLocaleString()}</td>
-            <td class="py-3 px-4 text-right whitespace-nowrap">
-              ${item.intransit > 0
-                ? `<span class="px-2 py-0.5 bg-indigo-50 text-indigo-700 font-mono font-semibold rounded text-xs">+${item.intransit.toLocaleString()}</span>`
-                : `<span class="text-slate-300 font-mono">0</span>`}
-            </td>
-            <td class="py-3 px-4 text-right font-mono font-bold text-slate-800 whitespace-nowrap">${supplyTotal.toLocaleString()}</td>
-            <td class="py-3 px-4 text-center text-xs text-slate-400 whitespace-nowrap">${item.size}cm / ${item.weight}kg</td>
-            <td class="py-3 px-4 text-center whitespace-nowrap">
-              <button onclick="copySingleItem(${idx})" class="px-2.5 py-1 bg-slate-100 hover:bg-indigo-600 hover:text-white text-slate-700 rounded-md text-xs font-medium transition">
-                复制库存
-              </button>
-            </td>
-          </tr>
-        `;
-      }).join("");
-
-      // 渲染卡片视图
-      cardContainer.innerHTML = filteredData.map((item, idx) => {
-        const badge = getStatusBadge(item);
-        return `
-          <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <div class="flex items-center gap-1.5">
-                  <span class="px-2 py-0.5 bg-slate-900 text-white font-mono font-bold text-xs rounded">${highlightText(item.sku, keywords)}</span>
-                  ${item.property === '次品' ? '<span class="px-1.5 py-0.5 text-[10px] bg-rose-100 text-rose-700 rounded font-bold">次品</span>' : ''}
-                </div>
-                <span class="px-2 py-0.5 text-xs font-medium rounded-full border ${badge.cls}">${badge.text}</span>
-              </div>
-              <h4 class="font-bold text-slate-800 text-base mb-3">${highlightText(item.name, keywords)}</h4>
-            </div>
-            <div>
-              <div class="grid grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-lg text-center mb-3">
-                <div>
-                  <div class="text-[11px] text-slate-400">可用库存</div>
-                  <div class="text-base font-bold ${item.available > 0 ? 'text-emerald-600' : 'text-rose-500'}">${item.available}</div>
-                </div>
-                <div class="border-x border-slate-200">
-                  <div class="text-[11px] text-slate-400">锁定库存</div>
-                  <div class="text-sm font-semibold text-amber-600 mt-0.5">${item.locked}</div>
-                </div>
-                <div>
-                  <div class="text-[11px] text-slate-400">在途补货</div>
-                  <div class="text-sm font-semibold text-indigo-600 mt-0.5">${item.intransit > 0 ? '+' + item.intransit : 0}</div>
-                </div>
-              </div>
-              <div class="flex items-center justify-between text-xs text-slate-400">
-                <span>在库总计: ${item.total}</span>
-                <button onclick="copySingleItem(${idx})" class="text-indigo-600 hover:underline font-medium">📋 复制话术</button>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    // ==================== 7. 交互控制函数 ====================
-    function setQuickFilter(status) {
-      document.getElementById("statusFilter").value = status;
-      applyFilters();
-    }
-
-    function setMatchMode(mode) {
-      matchMode = mode;
-      document.getElementById("mode-smart").className = mode === "smart"
-        ? "px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-white text-indigo-600 shadow-sm transition"
-        : "px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition";
-      document.getElementById("mode-exact").className = mode === "exact"
-        ? "px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-white text-indigo-600 shadow-sm transition"
-        : "px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition";
-      applyFilters();
-    }
-
-    function setViewMode(mode) {
-      viewMode = mode;
-      document.getElementById("view-table").className = mode === "table"
-        ? "px-2.5 py-1 text-xs font-medium rounded-md bg-white text-indigo-600 shadow-sm"
-        : "px-2.5 py-1 text-xs font-medium rounded-md text-slate-600";
-      document.getElementById("view-card").className = mode === "card"
-        ? "px-2.5 py-1 text-xs font-medium rounded-md bg-white text-indigo-600 shadow-sm"
-        : "px-2.5 py-1 text-xs font-medium rounded-md text-slate-600";
-      applyFilters();
-    }
-
-    function quickSearch(kw) {
-      const input = document.getElementById("searchInput");
-      input.value = kw;
-      document.getElementById("clearSearchBtn").classList.remove("hidden");
-      applyFilters();
+      renderSingleView();
     }
 
     function clearSearch() {
-      const input = document.getElementById("searchInput");
-      input.value = "";
-      document.getElementById("clearSearchBtn").classList.add("hidden");
-      applyFilters();
+      const input = document.getElementById('searchInput');
+      input.value = '';
+      document.getElementById('btnClearSearch').classList.add('hidden');
+      input.focus();
+      renderSingleView();
     }
 
-    function resetAllFilters() {
-      document.getElementById("searchInput").value = "";
-      document.getElementById("clearSearchBtn").classList.add("hidden");
-      document.getElementById("statusFilter").value = "all";
-      document.getElementById("propertyFilter").value = "all";
-      document.getElementById("sortSelect").value = "sku_asc";
-      setMatchMode("smart");
+    function handleThresholdChange(val) {
+      const num = parseInt(val, 10);
+      if (!isNaN(num) && num >= 1) {
+        lowThreshold = num;
+        try {
+          localStorage.setItem(STORAGE_KEY_THRESHOLD, String(lowThreshold));
+        } catch (e) {}
+        renderSingleView();
+      }
     }
 
-    function copySingleItem(idx) {
-      const item = filteredData[idx];
-      if (!item) return;
-      const badge = getStatusBadge(item);
-      const text = `【${item.sku}】${item.name}${item.property === '次品' ? '(次品)' : ''} | 可用库存: ${item.available} | 在途: ${item.intransit} | 锁定: ${item.locked} | 状态: ${badge.text} (${item.warehouse})`;
-      navigator.clipboard.writeText(text).then(() => {
-        showToast(`已复制: ${text}`);
+    function setFilter(filterKey) {
+      currentFilter = filterKey;
+      renderSingleView();
+    }
+
+    function toggleSort(field) {
+      if (sortState.field === field) {
+        sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+      } else {
+        sortState.field = field;
+        sortState.dir = field === 'sku' ? 'asc' : 'desc';
+      }
+      renderSingleView();
+    }
+
+    function updateFilterPillsUI(counts) {
+      document.getElementById('cnt-all').textContent = counts.all;
+      document.getElementById('cnt-inStock').textContent = counts.inStock;
+      document.getElementById('cnt-lowStock').textContent = counts.lowStock;
+      document.getElementById('cnt-outWithTransit').textContent = counts.outWithTransit;
+      document.getElementById('cnt-outNoTransit').textContent = counts.outNoTransit;
+      document.getElementById('cnt-defective').textContent = counts.defective;
+
+      const styles = {
+        all: { active: 'bg-slate-900 text-white border-slate-900 shadow-sm', idle: 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50' },
+        inStock: { active: 'bg-emerald-600 text-white border-emerald-600 shadow-sm', idle: 'bg-emerald-50/70 text-emerald-800 border-emerald-200 hover:bg-emerald-100/70' },
+        lowStock: { active: 'bg-amber-500 text-white border-amber-500 shadow-sm', idle: 'bg-amber-50/70 text-amber-800 border-amber-200 hover:bg-amber-100/70' },
+        outWithTransit: { active: 'bg-orange-500 text-white border-orange-500 shadow-sm', idle: 'bg-orange-50/70 text-orange-800 border-orange-200 hover:bg-orange-100/70' },
+        outNoTransit: { active: 'bg-rose-600 text-white border-rose-600 shadow-sm', idle: 'bg-rose-50/70 text-rose-800 border-rose-200 hover:bg-rose-100/70' },
+        defective: { active: 'bg-red-700 text-white border-red-700 shadow-sm', idle: 'bg-red-50/70 text-red-800 border-red-200 hover:bg-red-100/70' }
+      };
+
+      ['all', 'inStock', 'outWithTransit', 'outNoTransit', 'defective'].forEach(key => {
+        const el = document.getElementById(`pill-${key}`);
+        const isActive = currentFilter === key;
+        el.className = `filter-pill px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${isActive ? styles[key].active : styles[key].idle}`;
+      });
+
+      // Special wrapper for lowStock pill with inline threshold input
+      const lowWrap = document.getElementById('pill-lowStock-wrap');
+      const lowBtn = document.getElementById('pill-lowStock');
+      if (currentFilter === 'lowStock') {
+        lowWrap.className = 'inline-flex items-center rounded-xl border border-amber-500 bg-amber-500 text-white shadow-sm transition-all';
+        lowBtn.className = 'filter-pill pl-3.5 pr-2 py-2 rounded-l-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-1.5 text-white';
+      } else {
+        lowWrap.className = 'inline-flex items-center rounded-xl border border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100/70 transition-all';
+        lowBtn.className = 'filter-pill pl-3.5 pr-2 py-2 rounded-l-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-1.5 text-amber-800';
+      }
+    }
+
+    function updateSortIcons() {
+      ['sku', 'available', 'inTransit'].forEach(f => {
+        const el = document.getElementById(`sort-icon-${f}`);
+        if (sortState.field === f) {
+          el.textContent = sortState.dir === 'asc' ? '↑' : '↓';
+          el.className = 'text-indigo-600 font-bold';
+        } else {
+          el.textContent = '↕';
+          el.className = 'text-slate-300';
+        }
       });
     }
 
-    // ==================== 8. 上传 Excel / CSV 实时更新库存 ====================
-    function handleFileUpload(file) {
-      const reader = new FileReader();
-      const isCSV = file.name.toLowerCase().endsWith(".csv");
+    function renderSingleView() {
+      const rawQuery = document.getElementById('searchInput').value.trim();
+      const normQuery = normalizeSku(rawQuery);
+      const keywords = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
 
-      if (isCSV) {
-        reader.onload = (e) => parseUploadedRows(csvToArray(e.target.result), file.name);
-        reader.readAsText(file, "UTF-8");
-      } else {
-        reader.onload = (e) => {
-          try {
-            const data = new Uint8Array(e.target.result);
-            const workbook = XLSX.read(data, { type: "array" });
-            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
-            parseUploadedRows(rows, file.name);
-          } catch (err) {
-            showToast("❌ 解析 Excel 文件失败，请确认文件格式为 .xlsx 或 .csv");
-          }
-        };
-        reader.readAsArrayBuffer(file);
-      }
-    }
-
-    function csvToArray(text) {
-      const lines = text.replace(/\r/g, "").split("\n").filter(l => l.trim() !== "");
-      return lines.map(line => line.split(","));
-    }
-
-    function parseUploadedRows(rows, fileName) {
-      if (!rows || rows.length < 2) {
-        showToast("❌ 表格数据为空");
-        return;
-      }
-      const header = rows[0].map(h => String(h).trim().toLowerCase());
-      const findCol = (keywords, fallbackIdx) => {
-        const idx = header.findIndex(h => keywords.some(k => h.includes(k)));
-        return idx !== -1 ? idx : fallbackIdx;
+      // Compute counts across all inventory
+      const counts = {
+        all: inventory.length,
+        inStock: 0,
+        lowStock: 0,
+        outWithTransit: 0,
+        outNoTransit: 0,
+        defective: 0
       };
+      inventory.forEach(item => {
+        if (item.available > 0) counts.inStock++;
+        if (item.available > 0 && item.available <= lowThreshold) counts.lowStock++;
+        if (item.available <= 0 && item.inTransit > 0) counts.outWithTransit++;
+        if (item.available <= 0 && item.inTransit <= 0) counts.outNoTransit++;
+        if (item.property === '次品') counts.defective++;
+      });
+      updateFilterPillsUI(counts);
+      updateSortIcons();
 
-      const skuIdx = findCol(["sku"], 0);
-      const bcIdx = findCol(["barcode", "产品条码"], 1);
-      const nameIdx = findCol(["product name", "产品名称", "名称"], 4);
-      const whIdx = findCol(["warehouse", "仓库"], 5);
-      const propIdx = findCol(["property", "库存属性", "属性"], 6);
-      const totalIdx = findCol(["total stock", "总库存"], 7);
-      const availIdx = findCol(["available", "可用库存"], 8);
-      const lockIdx = findCol(["locked", "锁定库存"], 9);
-      const transitIdx = findCol(["in-transit", "在途库存"], 11);
-      const lenIdx = findCol(["oms length", "oms长"], 12);
-      const widIdx = findCol(["oms width", "oms宽"], 13);
-      const heiIdx = findCol(["oms height", "oms高"], 14);
-      const weiIdx = findCol(["oms weight", "oms重量"], 15);
+      // Filter by status pill
+      let filtered = inventory.filter(item => {
+        if (currentFilter === 'inStock') return item.available > 0;
+        if (currentFilter === 'lowStock') return item.available > 0 && item.available <= lowThreshold;
+        if (currentFilter === 'outWithTransit') return item.available <= 0 && item.inTransit > 0;
+        if (currentFilter === 'outNoTransit') return item.available <= 0 && item.inTransit <= 0;
+        if (currentFilter === 'defective') return item.property === '次品';
+        return true;
+      });
 
-      const newList = [];
-      for (let i = 1; i < rows.length; i++) {
-        const r = rows[i];
-        const sku = String(r[skuIdx] || "").trim();
-        if (!sku) continue;
-        const l = r[lenIdx] || 4, w = r[widIdx] || 4, h = r[heiIdx] || 4;
-        newList.push({
-          sku,
-          barcode: String(r[bcIdx] || sku).trim(),
-          name: String(r[nameIdx] || "未命名商品").trim(),
-          warehouse: String(r[whIdx] || "美国洛杉矶(90670)").trim(),
-          property: String(r[propIdx] || "正品").trim(),
-          total: Number(r[totalIdx]) || 0,
-          available: Number(r[availIdx]) || 0,
-          locked: Number(r[lockIdx]) || 0,
-          intransit: Number(r[transitIdx]) || 0,
-          size: `${l}x${w}x${h}`,
-          weight: Number(r[weiIdx]) || 0.42
+      // Filter by search query
+      if (keywords.length > 0) {
+        filtered = filtered.filter(item => {
+          const skuLower = item.normSku.toLowerCase();
+          const nameLower = item.name.toLowerCase();
+          return keywords.every(kw => {
+            const kwNorm = kw.replace(/\.+$/, '');
+            return skuLower.includes(kwNorm) || nameLower.includes(kw);
+          });
         });
       }
 
-      if (newList.length === 0) {
-        showToast("❌ 未识别到有效商品行，请检查表头格式");
+      // Sort results (exact SKU match prioritized when searching!)
+      filtered.sort((a, b) => {
+        if (normQuery) {
+          const aExact = a.normSku === normQuery ? 1 : 0;
+          const bExact = b.normSku === normQuery ? 1 : 0;
+          if (aExact !== bExact) return bExact - aExact;
+
+          const aStarts = a.normSku.startsWith(normQuery) ? 1 : 0;
+          const bStarts = b.normSku.startsWith(normQuery) ? 1 : 0;
+          if (aStarts !== bStarts) return bStarts - aStarts;
+        }
+
+        let cmp = 0;
+        if (sortState.field === 'sku') {
+          cmp = naturalSkuCompare(a.sku, b.sku);
+        } else if (sortState.field === 'available') {
+          cmp = a.available - b.available;
+        } else if (sortState.field === 'inTransit') {
+          cmp = a.inTransit - b.inTransit;
+        }
+        return sortState.dir === 'asc' ? cmp : -cmp;
+      });
+
+      // Render table
+      const tbody = document.getElementById('singleTableBody');
+      const emptyEl = document.getElementById('singleEmptyState');
+      document.getElementById('resultCountLabel').textContent = `共显示 ${filtered.length} 条记录`;
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '';
+        emptyEl.classList.remove('hidden');
         return;
       }
+      emptyEl.classList.add('hidden');
 
-      allStockData = newList;
-      const nowStr = new Date().toLocaleString("zh-CN", { hour12: false });
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(allStockData));
-      localStorage.setItem(STORAGE_TIME_KEY, `${fileName} · ${nowStr}`);
-      document.getElementById("lastUpdateText").textContent = `数据源：${fileName} (${nowStr} 更新 · 共 ${allStockData.length} 款)`;
+      const rowsHtml = filtered.map(item => {
+        const st = getItemStatus(item);
+        const isDefective = item.property === '次品';
+        const defectiveBadge = isDefective
+          ? `<span class="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-red-600 text-white">次品</span>`
+          : '';
+        const transitHtml = item.inTransit > 0
+          ? `<span class="font-bold text-blue-600 tabular-nums">+${item.inTransit}</span>`
+          : `<span class="text-slate-300 tabular-nums">0</span>`;
 
-      updateDashboardStats();
-      applyFilters();
-      showToast(`✅ 成功更新 ${newList.length} 款香水实时库存！`);
+        return `
+          <tr class="hover:bg-slate-50/90 transition-colors ${isDefective ? 'bg-red-50/30' : ''}">
+            <td class="py-3.5 pl-5 pr-3 whitespace-nowrap">
+              <button onclick="copyText('${escapeHtml(item.sku)}', '已复制 SKU: ${escapeHtml(item.sku)}')" class="font-mono font-bold text-slate-900 hover:text-indigo-600 bg-slate-100 hover:bg-indigo-50 px-2.5 py-1 rounded-lg transition-colors cursor-pointer" title="点击复制 SKU">
+                ${escapeHtml(item.sku)}
+              </button>
+            </td>
+            <td class="py-3.5 px-3 font-medium text-slate-800">
+              <span>${escapeHtml(item.name)}</span>${defectiveBadge}
+            </td>
+            <td class="py-3.5 px-3 whitespace-nowrap">
+              <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold border ${st.badgeClass}">
+                ${st.label}
+              </span>
+            </td>
+            <td class="py-3.5 px-3 text-right whitespace-nowrap">
+              <span class="text-xl sm:text-2xl font-extrabold tabular-nums ${st.numClass}">${item.available}</span>
+            </td>
+            <td class="py-3.5 px-3 text-right whitespace-nowrap text-base">
+              ${transitHtml}
+            </td>
+            <td class="py-3.5 px-3 text-right whitespace-nowrap text-slate-500 tabular-nums hidden sm:table-cell">
+              ${item.locked}
+            </td>
+            <td class="py-3.5 pl-3 pr-5 text-right whitespace-nowrap text-slate-500 tabular-nums hidden md:table-cell">
+              ${item.total}
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.innerHTML = rowsHtml;
     }
 
-    function resetToEmbeddedData() {
-      if (!confirm("确定要恢复为代码内置的 12.2库存.xlsx (269款商品) 初始数据吗？")) return;
-      localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem(STORAGE_TIME_KEY);
-      allStockData = unpackInitialData(RAW_COMPACT_DATA);
-      document.getElementById("lastUpdateText").textContent = `数据源：12.2库存.xlsx (共 269 款商品实时同步)`;
-      updateDashboardStats();
-      resetAllFilters();
-      showToast("🔄 已恢复为 12.2 初始库存数据");
+    // =========================================================================
+    // 7. MODE 2: BATCH ORDER CHECK
+    // =========================================================================
+    function fillBatchExample() {
+      const sample = [
+        'A1 * 20',
+        'A10 15瓶',
+        'YYX-A105 x 50',
+        'A11',
+        'A106 x 30',
+        '旷野 10',
+        'B205 x5',
+        'A112 * 10',
+        'A143 x 5',
+        'A999 * 12'
+      ].join('\n');
+      document.getElementById('batchInput').value = sample;
+      runBatchCheck();
     }
 
-    // ==================== 9. 批量查询弹窗逻辑 ====================
-    let lastBatchText = "";
-    function openBatchModal() { document.getElementById("batchModal").classList.remove("hidden"); }
-    function closeBatchModal() { document.getElementById("batchModal").classList.add("hidden"); }
+    function clearBatchInput() {
+      document.getElementById('batchInput').value = '';
+      runBatchCheck();
+    }
 
-    function runBatchQuery() {
-      const raw = document.getElementById("batchInput").value.trim();
-      const container = document.getElementById("batchResultContainer");
-      if (!raw) {
-        container.innerHTML = `<div class="text-slate-400 text-center py-12">在左侧输入多个 SKU 或商品名称并点击「立即核对」</div>`;
-        document.getElementById("batchResultSummary").textContent = "核对结果明细：";
-        lastBatchText = "";
-        return;
-      }
+    function parseBatchLines(text) {
+      const trimmed = text.trim();
+      if (!trimmed) return [];
 
-      const terms = raw.split(/[\n,，;；\s]+/).map(t => t.trim()).filter(Boolean);
-      const linesOut = [];
-      let foundCount = 0;
+      let rawLines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
 
-      const htmlItems = terms.map(term => {
-        const termUpper = term.toUpperCase();
-        const termClean = termUpper.replace(/\.$/, "");
-        // 优先精准匹配 SKU/条码，其次匹配名称
-        let match = allStockData.find(d => cleanSku(d.sku) === termClean || cleanSku(d.barcode) === termClean);
-        if (!match) match = allStockData.find(d => d.name.toUpperCase() === termUpper);
-        if (!match) match = allStockData.find(d => d.name.toUpperCase().includes(termUpper));
-
-        if (match) {
-          foundCount++;
-          const badge = getStatusBadge(match);
-          linesOut.push(`${term} -> 【${match.sku}】${match.name} | 可用: ${match.available} | 在途: ${match.intransit} | 状态: ${badge.text}`);
-          return `
-            <div class="flex items-center justify-between bg-white p-2.5 rounded-lg border border-slate-200">
-              <div>
-                <span class="font-mono font-bold text-indigo-600">${match.sku}</span>
-                <span class="font-medium text-slate-800 ml-1.5">${match.name}</span>
-                <span class="text-slate-400 ml-1">(搜: ${term})</span>
-              </div>
-              <div class="flex items-center gap-3">
-                <span>可用: <strong class="${match.available > 0 ? 'text-emerald-600' : 'text-rose-600'}">${match.available}</strong></span>
-                <span>在途: <strong class="text-indigo-600">${match.intransit}</strong></span>
-                <span class="px-2 py-0.5 rounded-full border text-[11px] ${badge.cls}">${badge.text}</span>
-              </div>
-            </div>
-          `;
+      // If single line contains multiple comma/semicolon/Chinese-comma separated items, split them
+      if (rawLines.length === 1) {
+        if (/[,，;；、]/.test(rawLines[0])) {
+          rawLines = rawLines[0].split(/[,，;；、]+/).map(s => s.trim()).filter(Boolean);
         } else {
-          linesOut.push(`${term} -> ❌ 未找到对应商品`);
+          // Check if it's space-separated pure SKUs like "A1 A10 A11 A105"
+          const tokens = rawLines[0].split(/\s+/);
+          const skuTokenRegex = /^(?:[A-Z]{2,5}[-_#])?(?:A\d+\.?|B\d+|S\d+|SC\d+\.?)$/i;
+          if (tokens.length >= 2 && tokens.every(t => skuTokenRegex.test(t))) {
+            rawLines = tokens;
+          }
+        }
+      }
+
+      return rawLines;
+    }
+
+    function matchSingleLine(line) {
+      // 1. Try to extract SKU (compatible with YYX-, # prefixes and trailing dot)
+      const skuRegex = /(?:[A-Z]{2,5}[-_#])?((?:A|B|S|SC)\d+\.?)\b/i;
+      const skuMatch = line.match(skuRegex);
+
+      let matchedItem = null;
+      let remainder = line;
+
+      if (skuMatch) {
+        const extractedNorm = normalizeSku(skuMatch[1]);
+        matchedItem = inventory.find(item => item.normSku === extractedNorm) || null;
+        remainder = line.replace(skuMatch[0], ' ');
+      }
+
+      // 2. Extract requested quantity
+      let reqQty = null;
+      const qtyPatterns = [
+        /[*xX×]\s*(\d+)/,
+        /(\d+)\s*(?:瓶|支|盒|套|个|pcs|pc|btl|bottles?)/i,
+        /(?:^|\s)(\d+)(?:\s|$)/
+      ];
+      for (const pat of qtyPatterns) {
+        const m = remainder.match(pat);
+        if (m) {
+          reqQty = parseInt(m[1], 10);
+          remainder = remainder.replace(m[0], ' ');
+          break;
+        }
+      }
+
+      // 3. If no SKU matched, try matching by Chinese product name
+      if (!matchedItem) {
+        const cleanName = remainder.replace(/[*xX×#\-_,，.。:：]/g, '').trim();
+        if (cleanName) {
+          const lower = cleanName.toLowerCase();
+          // Exact name match first
+          matchedItem = inventory.find(item => item.name.toLowerCase() === lower)
+            // Then includes match
+            || inventory.find(item => item.name.toLowerCase().includes(lower))
+            || null;
+        }
+      }
+
+      // 4. Determine check status
+      let category = 'notFound'; // 'ok' | 'short' | 'transit' | 'out' | 'notFound'
+      let conclusionHtml = '';
+      let conclusionTextZh = '';
+
+      if (!matchedItem) {
+        category = 'notFound';
+        conclusionHtml = `<span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-500">❓ 未找到该款</span>`;
+        conclusionTextZh = '未找到';
+      } else if (matchedItem.available > 0) {
+        if (reqQty !== null) {
+          if (matchedItem.available >= reqQty) {
+            category = 'ok';
+            conclusionHtml = `<span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">✅ 够发</span>`;
+            conclusionTextZh = '够发';
+          } else {
+            category = 'short';
+            const diff = reqQty - matchedItem.available;
+            conclusionHtml = `<span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">🟡 差 ${diff} 瓶</span>`;
+            conclusionTextZh = `现货不足(差${diff}瓶)`;
+          }
+        } else {
+          category = 'ok';
+          conclusionHtml = `<span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">🟢 有现货</span>`;
+          conclusionTextZh = '有现货';
+        }
+      } else if (matchedItem.inTransit > 0) {
+        category = 'transit';
+        conclusionHtml = `<span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-50 text-orange-700 border border-orange-200">🟠 无现货(有在途)</span>`;
+        conclusionTextZh = `无现货(在途+${matchedItem.inTransit})`;
+      } else {
+        category = 'out';
+        conclusionHtml = `<span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">🔴 彻底缺货</span>`;
+        conclusionTextZh = '彻底缺货';
+      }
+
+      return {
+        raw: line,
+        item: matchedItem,
+        reqQty,
+        category,
+        conclusionHtml,
+        conclusionTextZh
+      };
+    }
+
+    function runBatchCheck() {
+      const text = document.getElementById('batchInput').value;
+      const lines = parseBatchLines(text);
+      const tbody = document.getElementById('batchTableBody');
+      const emptyEl = document.getElementById('batchEmptyState');
+
+      lastBatchResults = lines.map(matchSingleLine);
+
+      // Count summary
+      const sum = { total: lastBatchResults.length, ok: 0, short: 0, transit: 0, out: 0, notFound: 0 };
+      lastBatchResults.forEach(r => { sum[r.category]++; });
+
+      document.getElementById('batchSummaryBar').innerHTML = `
+        <span class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">共查 ${sum.total} 款</span>
+        <span class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700">🟢 可发 ${sum.ok} 款</span>
+        <span class="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700">🟡 现货不足 ${sum.short} 款</span>
+        <span class="px-3 py-1.5 rounded-xl bg-orange-50 text-orange-700">🟠 无现货(有在途) ${sum.transit} 款</span>
+        <span class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700">🔴 彻底缺货 ${sum.out} 款</span>
+        <span class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500">❓ 未找到 ${sum.notFound} 款</span>
+      `;
+
+      if (lastBatchResults.length === 0) {
+        tbody.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+      emptyEl.classList.add('hidden');
+
+      tbody.innerHTML = lastBatchResults.map(r => {
+        if (!r.item) {
           return `
-            <div class="flex items-center justify-between bg-rose-50/60 p-2.5 rounded-lg border border-rose-200 text-rose-700">
-              <span>检索词：<strong>${term}</strong></span>
-              <span>❌ 未在库存表中找到</span>
-            </div>
+            <tr class="bg-slate-50/60">
+              <td class="py-3 pl-4 pr-3 font-mono text-xs text-slate-600">${escapeHtml(r.raw)}</td>
+              <td class="py-3 px-3 text-slate-400 italic">未匹配到库存记录</td>
+              <td class="py-3 px-3 text-right tabular-nums text-slate-500">${r.reqQty !== null ? r.reqQty : '-'}</td>
+              <td class="py-3 px-3 text-right tabular-nums text-slate-300">-</td>
+              <td class="py-3 px-3 text-right tabular-nums text-slate-300">-</td>
+              <td class="py-3 pl-3 pr-4 whitespace-nowrap">${r.conclusionHtml}</td>
+            </tr>
           `;
         }
+
+        const isDefective = r.item.property === '次品';
+        const defectiveBadge = isDefective
+          ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-bold bg-red-600 text-white">次品</span>`
+          : '';
+        const availClass = r.item.available > 0
+          ? (r.reqQty !== null && r.item.available < r.reqQty ? 'text-amber-600' : 'text-emerald-600')
+          : 'text-rose-600';
+        const transitHtml = r.item.inTransit > 0
+          ? `<span class="font-bold text-blue-600 tabular-nums">+${r.item.inTransit}</span>`
+          : `<span class="text-slate-300 tabular-nums">0</span>`;
+
+        return `
+          <tr class="hover:bg-slate-50/90 transition-colors ${isDefective ? 'bg-red-50/40' : ''}">
+            <td class="py-3 pl-4 pr-3 font-mono text-xs text-slate-500">${escapeHtml(r.raw)}</td>
+            <td class="py-3 px-3">
+              <span class="font-mono font-bold text-slate-900 mr-1.5">${escapeHtml(r.item.sku)}</span>
+              <span class="text-slate-700">${escapeHtml(r.item.name)}</span>${defectiveBadge}
+            </td>
+            <td class="py-3 px-3 text-right font-semibold tabular-nums text-slate-700">${r.reqQty !== null ? r.reqQty : '-'}</td>
+            <td class="py-3 px-3 text-right text-lg font-extrabold tabular-nums ${availClass}">${r.item.available}</td>
+            <td class="py-3 px-3 text-right tabular-nums">${transitHtml}</td>
+            <td class="py-3 pl-3 pr-4 whitespace-nowrap">${r.conclusionHtml}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function copyBatchResult(lang) {
+      if (lastBatchResults.length === 0) {
+        showToast('请先在左侧粘贴客户清单', 'error');
+        return;
+      }
+
+      let output = '';
+      if (lang === 'zh') {
+        const lines = lastBatchResults.map(r => {
+          if (!r.item) return `${r.raw} | 未找到`;
+          const defTag = r.item.property === '次品' ? '[次品]' : '';
+          const reqPart = r.reqQty !== null ? `需求:${r.reqQty} | ` : '';
+          const transitPart = r.item.inTransit > 0 ? `在途:+${r.item.inTransit}` : '在途:0';
+          return `${r.item.sku} ${r.item.name}${defTag} | ${reqPart}可用:${r.item.available} | ${transitPart} | ${r.conclusionTextZh}`;
+        });
+        output = `【美西仓核单结果】(${dataMeta.filename})\n` + lines.join('\n');
+      } else {
+        const inStockList = [];
+        const shortList = [];
+        const restockingList = [];
+        const outList = [];
+
+        lastBatchResults.forEach(r => {
+          if (!r.item) {
+            outList.push(`- ${r.raw} (Not found)`);
+            return;
+          }
+          const sku = r.item.sku;
+          if (r.category === 'ok') {
+            inStockList.push(`- ${sku}: In Stock (${r.item.available} pcs available)`);
+          } else if (r.category === 'short') {
+            shortList.push(`- ${sku}: Only ${r.item.available} pcs available (Requested: ${r.reqQty})`);
+          } else if (r.category === 'transit') {
+            restockingList.push(`- ${sku}: Out of Stock (Restocking: +${r.item.inTransit} in transit)`);
+          } else {
+            outList.push(`- ${sku}: Out of Stock`);
+          }
+        });
+
+        const sections = [];
+        if (inStockList.length) sections.push(`✅ In Stock (Ready to Ship):\n${inStockList.join('\n')}`);
+        if (shortList.length) sections.push(`⚠️ Partial Stock:\n${shortList.join('\n')}`);
+        if (restockingList.length) sections.push(`🔄 Restocking (In Transit):\n${restockingList.join('\n')}`);
+        if (outList.length) sections.push(`❌ Out of Stock:\n${outList.join('\n')}`);
+        output = sections.join('\n\n');
+      }
+
+      copyText(output, lang === 'zh' ? '已复制中文核单结果' : '已复制英文回复模板');
+    }
+
+    // =========================================================================
+    // 8. EXCEL / CSV IMPORT & DRAG-AND-DROP
+    // =========================================================================
+    function handleFileSelect(event) {
+      const file = event.target.files[0];
+      if (file) {
+        processUploadedFile(file);
+      }
+      event.target.value = '';
+    }
+
+    function processUploadedFile(file) {
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+          if (!rows || rows.length === 0) {
+            showToast('表格为空，未能解析到库存数据', 'error');
+            return;
+          }
+
+          // Smart column matcher
+          const headers = Object.keys(rows[0]);
+          const findCol = (patterns) => headers.find(h => patterns.some(p => h.toLowerCase().includes(p.toLowerCase())));
+
+          const colSku = findCol(['sku']);
+          const colName = findCol(['product name', '产品名称', '品名', '名称']);
+          const colProp = findCol(['stock property', '库存属性', '属性']);
+          const colTotal = findCol(['total stock', '总库存']);
+          const colAvail = findCol(['available inventory', '可用库存', '可用']);
+          const colLocked = findCol(['locked inventory', '锁定库存', '锁定']);
+          const colTransit = findCol(['in-transit', '在途库存', '在途']);
+          const colWarehouse = findCol(['warehouse', '仓库']);
+
+          if (!colSku) {
+            showToast('未在表头中找到 SKU 列，请检查表格格式', 'error');
+            return;
+          }
+
+          let detectedWarehouse = '美国洛杉矶(90670)';
+          const parsedList = [];
+
+          rows.forEach(row => {
+            const skuVal = String(row[colSku] ?? '').trim();
+            if (!skuVal) return;
+            if (colWarehouse && row[colWarehouse]) {
+              detectedWarehouse = String(row[colWarehouse]).trim();
+            }
+            parsedList.push({
+              sku: skuVal,
+              normSku: normalizeSku(skuVal),
+              name: colName ? String(row[colName] ?? '').trim() : '',
+              property: colProp ? (String(row[colProp] ?? '正品').trim() || '正品') : '正品',
+              total: colTotal ? (Number(row[colTotal]) || 0) : 0,
+              available: colAvail ? (Number(row[colAvail]) || 0) : 0,
+              locked: colLocked ? (Number(row[colLocked]) || 0) : 0,
+              inTransit: colTransit ? (Number(row[colTransit]) || 0) : 0,
+              warehouse: detectedWarehouse
+            });
+          });
+
+          if (parsedList.length === 0) {
+            showToast('未能解析到有效的 SKU 记录', 'error');
+            return;
+          }
+
+          const now = new Date();
+          const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+          inventory = parsedList;
+          dataMeta = {
+            filename: file.name,
+            warehouse: detectedWarehouse,
+            updatedAt: timeStr,
+            isCustom: true
+          };
+
+          // Persist to localStorage
+          try {
+            localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(inventory));
+            localStorage.setItem(STORAGE_KEY_META, JSON.stringify(dataMeta));
+          } catch (storageErr) {
+            console.warn('localStorage quota exceeded:', storageErr);
+          }
+
+          updateHeaderMeta();
+          renderSingleView();
+          if (currentMode === 'batch') runBatchCheck();
+          showToast(`已成功更新 ${inventory.length} 条库存数据`, 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('解析文件失败，请确认是有效的 Excel 或 CSV 文件', 'error');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // Drag & Drop Listeners
+    let dragCounter = 0;
+    const dropOverlay = document.getElementById('dropOverlay');
+
+    window.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      dropOverlay.classList.remove('hidden');
+      dropOverlay.classList.add('flex');
+    });
+
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+    });
+
+    window.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        dropOverlay.classList.add('hidden');
+        dropOverlay.classList.remove('flex');
+      }
+    });
+
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      dropOverlay.classList.add('hidden');
+      dropOverlay.classList.remove('flex');
+      const files = e.dataTransfer.files;
+      if (files && files.length > 0) {
+        processUploadedFile(files[0]);
+      }
+    });
+
+    // =========================================================================
+    // 9. UTILITIES (CLIPBOARD, TOAST, HTML ESCAPE)
+    // =========================================================================
+    function copyText(text, successMsg) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        showToast(successMsg || '已复制到剪贴板', 'success');
+      } catch (e) {
+        showToast('复制失败，请手动复制', 'error');
+      }
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-slate-900 text-white border-slate-800',
+        info: 'bg-indigo-600 text-white border-indigo-500',
+        error: 'bg-rose-600 text-white border-rose-500'
+      };
+      toast.className = `px-4 py-3 rounded-xl shadow-lg border text-sm font-medium flex items-center gap-2 transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.success}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
       });
 
-      document.getElementById("batchResultSummary").textContent = `共核对 ${terms.length} 项（命中 ${foundCount} 项）：`;
-      container.innerHTML = htmlItems.join("");
-      lastBatchText = linesOut.join("\n");
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 2400);
     }
 
-    function copyBatchResults() {
-      if (!lastBatchText) { showToast("请先执行批量核对"); return; }
-      navigator.clipboard.writeText(lastBatchText).then(() => showToast("📋 已复制全部核对结果"));
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
-    // ==================== 10. 导出 CSV 与 一键打包最新网页 ====================
-    function exportCurrentCSV() {
-      const headers = ["SKU","产品条码","产品名称","仓库","库存属性","总库存","可用库存","锁定库存","在途库存","总供应量(可用+在途)","尺寸(cm)","重量(kg)"];
-      const rows = filteredData.map(d => [
-        d.sku, d.barcode, `"${d.name.replace(/"/g, '""')}"`, d.warehouse, d.property,
-        d.total, d.available, d.locked, d.intransit, d.available + d.intransit, d.size, d.weight
-      ]);
-      const csvContent = "\uFEFF" + [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `香水库存查询结果_${new Date().toISOString().slice(0,10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    // 将当前最新上传的库存数据直接写入 HTML 源码并下载新网页，方便发给同事或部署
-    function downloadUpdatedHTML() {
-      const newCompact = allStockData.map(d => {
-        const opt = {};
-        if (d.barcode !== d.sku) opt.bc = d.barcode;
-        if (d.property !== "正品") opt.prop = d.property;
-        if (d.size !== "4x4x4") opt.s = d.size;
-        if (d.weight !== 0.42) opt.w = d.weight;
-        return Object.keys(opt).length > 0
-          ? [d.sku, d.name, d.total, d.available, d.locked, d.intransit, opt]
-          : [d.sku, d.name, d.total, d.available, d.locked, d.intransit];
-      });
-
-      let htmlSource = document.documentElement.outerHTML;
-      const replacement = `const RAW_COMPACT_DATA = ${JSON.stringify(newCompact)};`;
-      htmlSource = htmlSource.replace(/const RAW_COMPACT_DATA = \[[\s\S]*?\];/, replacement);
-
-      const blob = new Blob(["<!DOCTYPE html>\n" + htmlSource], { type: "text/html;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `香水实时库存查询_${new Date().toISOString().slice(0,10)}.html`;
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast("💾 已生成包含最新库存的独立网页文件！");
-    }
-
-    function showToast(msg) {
-      const t = document.getElementById("toast");
-      document.getElementById("toastMsg").textContent = msg;
-      t.classList.remove("hidden");
-      clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => t.classList.add("hidden"), 2800);
-    }
+    // Boot up
+    window.addEventListener('DOMContentLoaded', loadInitialState);
   </script>
 </body>
 </html>
